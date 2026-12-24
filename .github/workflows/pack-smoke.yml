@@ -8,6 +8,9 @@ name: pack-smoke
 # dashboard (tools/installer-smoke.sh): on the three systems' own runners, on arm64 Linux, and in Debian, Fedora, Alpine
 # and Ubuntu containers. They use the computer's own home and service, so they are not given the smoke home above.
 # Each prints one SMOKE line per step (also in the run's summary), so a red job says which step and why.
+#
+# The hub image job builds the Dockerfile (docs/HUB.md) as a person builds it and looks inside: its version, and every
+# path the package ships (package.json "files") that is not named below as left out of the image on purpose.
 on:
   push:
     branches: [main]
@@ -141,3 +144,26 @@ jobs:
           WANT=$(node -p "require('./package.json').version")
           npm pack --silent
           docker run --rm -e GITHUB_STEP_SUMMARY= -v "$PWD:/repo:ro" ${{ matrix.image }} sh /repo/tools/installer-smoke.sh "/repo/hoprig-$WANT.tgz" serve 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The hub image: 0.7.0 shipped one without install.sh, roles/ and templates/, which the code reads beside itself,
+  # and no job built it. Every push and pull request, since the image copies bin/, src/ and web/ whole.
+  hub-image:
+    name: hub image · docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t hoprig-hub:smoke .
+      - name: In the image, its version and every path the package ships
+        run: |
+          WANT=$(jq -r .version package.json)
+          A=$(docker run --rm hoprig-hub:smoke node bin/hoprig.mjs --version | head -1)
+          echo "SMOKE hub version: $A, wanted $WANT"
+          [ "$A" = "$WANT" ]
+          # Left out of the image on purpose: the documentation, the files of the eval, the Windows installer, the readme.
+          SHIPS=$(jq -r '.files[]' package.json | grep -Ev '^(docs/|test/|install\.ps1$|README\.md$)')
+          echo "SMOKE hub paths: $(echo $SHIPS)"
+          docker run --rm hoprig-hub:smoke sh -c 'm=0; for p in "$@"; do [ -e "$p" ] || { echo "SMOKE hub image lacks $p"; m=1; }; done; exit $m' sh $SHIPS

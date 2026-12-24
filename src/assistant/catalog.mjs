@@ -110,6 +110,10 @@ function bySchema(schema, body, what) {
 /** Every string anywhere in `v`. */
 const strings = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(strings) : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : []);
 
+// A field with one possible value is not hers to send (the core's rule: the server fills it): the public link's act only
+// turns the link off, so its call always says so.
+const FILLED = Object.freeze({ 'addon.public-link': Object.freeze({ on: false }) });
+
 /**
  * The call a catalog row makes for `args`: { method, path, query, body }. Throws an Error with a plain message that names the
  * field and the rule. Never a secret field, never a place that holds credentials.
@@ -127,6 +131,7 @@ export function callOf(row, args = {}) {
   } else {
     if (query !== undefined) throw new Error('query is for a read; this act sends its fields as the body');
     body = row.input ? bySchema(row.input, rest, 'args') : flat(rest, 'args');
+    if (FILLED[row.id]) body = { ...body, ...FILLED[row.id] };
   }
   for (const s of strings(q || body)) {
     if (/^(~|\/|[A-Za-z]:[\\/])/.test(s) && isSecretFolder(expandHome(s))) throw new Error('that place holds credentials or a sign-in: it is the owner\'s alone');

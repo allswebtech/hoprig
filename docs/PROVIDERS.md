@@ -409,13 +409,14 @@ The providers of your main computer are offered on every linked computer that yo
 there. In the one list of providers each of them carries a small muted tag, after the computer's own, in the main computer's
 order; a chat's provider menu says "from your main computer" on its line, so two providers of the same name read apart (the
 same name, label, kind and account as one of the computer's own is listed once, as the computer's own; a key of TRouteAI names
-the gateway that made it, so the same TRouteAI reached at another address or with another of its keys is the same account). A session or chat that starts on one needs no key of its own: the coding tool talks to its own dashboard on 127.0.0.1
-(`/hub/p/<name>`) with a key made for that one session (`hop_hl_`), and the dashboard carries the request over the link it
+the gateway that made it, so the same TRouteAI reached at another address or with another of its keys is the same account). A session or chat that starts on one needs no key of its own: the coding tool talks to its own dashboard
+(`/hub/p/<name>`, on 127.0.0.1, or on the one address a dashboard started with `hoprig serve --host <address>` listens on) with a key made for that one session (`hop_hl_`), and the dashboard carries the request over the link it
 already has to the main computer, which adds the key and answers byte for byte. No token is spent on the way and the body is
 passed on unchanged, so the prompt cache works as before.
 
 - **Where the key is.** Only on the main computer. A linked computer holds no key, profile file or environment value of it;
-  its session key works only from that computer's loopback, only for that provider, and ends after 12 hours.
+  its session key works only from that computer itself (its loopback or its own addresses, never through a proxy), only for
+  that provider, and ends after 12 hours.
 - **What passes.** For a Claude key or a gateway: `/v1/messages`, `/v1/messages/count_tokens` and `/v1/models`. For an OpenAI
   key: `/v1/responses`, `/v1/chat/completions` and `/v1/models`. Nothing else, and no path with an encoded slash or dot segment.
 - **What the main computer decides.** One switch under **Providers → More** ("My other computers may use this computer's

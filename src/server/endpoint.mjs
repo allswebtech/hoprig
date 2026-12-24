@@ -19,8 +19,8 @@ export const scrub = (s, ...secrets) => {
   return out.replace(/sk-ant-[A-Za-z0-9_-]{8,}/g, '***').replace(/Bearer\s+\S+/gi, 'Bearer ***').replace(/(\/\/)[^\s/"'<>]+@/g, '$1***@').slice(0, 300);
 };
 
-/** Read at most BODY_CAP bytes of a response as text. */
-async function readCapped(r) {
+/** Read at most `cap` bytes of a response as text (what comes after the cap is not read: a cut answer). */
+export async function readCapped(r, cap = BODY_CAP) {
   if (!r.body) return '';
   const reader = r.body.getReader();
   const chunks = [];
@@ -29,7 +29,7 @@ async function readCapped(r) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > BODY_CAP) {
+    if (size > cap) {
       await reader.cancel().catch(() => {});
       break;
     }

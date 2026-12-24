@@ -8,6 +8,7 @@
 //   401, 403 and 410 are taken so); too many tries: 429.
 // The key ends on `expires`: seven days before, the connector's row is under Needs you ("Needs a new code").
 import { plain } from './client.mjs';
+import { readCapped } from '../server/endpoint.mjs';
 
 export const PAIR_MS = 15_000;
 export const MAX_ANSWER = 64 * 1024;
@@ -92,9 +93,8 @@ export async function exchange({ origin, door, code }, o = {}) {
   if (res.status !== 200) return { error: PAIR_WORDS.notPanel(host) };
   let a;
   try {
-    const text = await res.text();
-    if (text.length > MAX_ANSWER) return { error: PAIR_WORDS.notPanel(host) };
-    a = JSON.parse(text);
+    // Only MAX_ANSWER bytes are read: a longer answer is cut there and is then no JSON.
+    a = JSON.parse(await readCapped(res, MAX_ANSWER));
   } catch {
     return { error: PAIR_WORDS.notPanel(host) };
   }

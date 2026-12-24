@@ -13,9 +13,9 @@
 //
 // On a linked computer:
 //   its list of the hub's providers (names, kinds, models, limit marks; never a key) is kept here and shows in the one
-//   provider list (profiles.mjs setHubSource) as rows named hub-<name>. A session on one gets only this dashboard's loopback
-//   address /hub/p/<name> and a key hop_hl_ made for it (localkeys.mjs, profileEnv). A request there is carried over the
-//   link to the hub's relay and answered from it.
+//   provider list (profiles.mjs setHubSource) as rows named hub-<name>. A session on one gets only this dashboard's own
+//   address /hub/p/<name> (loopback, or the one address it listens on) and a key hop_hl_ made for it (localkeys.mjs,
+//   profileEnv). A request there is carried over the link to the hub's relay and answered from it.
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -31,6 +31,8 @@ import { recordHubActivity } from '../machines/tokenaudit.mjs';
 import { storedTokens } from '../machines/tokens.mjs';
 import { tcpProbe } from '../machines/tunnels.mjs';
 import { ownProfiles } from '../profiles.mjs';
+import { sameComputer } from '../server/claudelogin.mjs';
+import { portBase } from '../server/takeover.mjs';
 import { duplexPair } from './duplex.mjs';
 import { ACCOUNT_RE, RELAY_SECRET_RE, SUBSCRIPTION_ROW, accountOf, buildList, issueRelaySecret, keptNames, machineOfSecret, revokeRelaySecret, setKept, setSharing, sharing } from './list.mjs';
 import { fromLoopback, keyRow, presentedKey } from './localkeys.mjs';
@@ -315,10 +317,6 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
     }
     return out;
   };
-  const port = () => {
-    const a = ctx.listening();
-    return a ? a.port : null;
-  };
   const linkUp = (id) => {
     const h = hubs().find((x) => x.id === id);
     const c = h && clientOf(h);
@@ -328,9 +326,11 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
   // The rows go to a file every process reads (rows.mjs): written when what they show changes.
   let written = '';
   function writeRows() {
-    const p = port();
-    if (!p) return;
-    const data = { port: p, rows: shown().map((r) => ({ name: r.name, hubRow: r.hubRow, label: r.label, kind: r.kind, paid: r.paid, signin: r.signin, place: r.place, ...(r.map ? { map: r.map } : {}), ...(r.queued ? { queued: true } : {}), limited: r.limited, hubLabel: r.hubLabel, offline: isOffline(r.hubId) || !linkUp(r.hubId) })) };
+    const a = ctx.listening();
+    if (!a || !a.port) return;
+    // Where a session reaches this dashboard (takeover.mjs portBase): loopback, or the one address it listens on. A
+    // listen on :: takes IPv4 too, so its sessions get 127.0.0.1, as on 0.0.0.0 (::1 fails where IPv6 loopback is off).
+    const data = { port: a.port, base: portBase({ host: typeof a.address === 'string' && a.address !== '::' ? a.address : '', port: a.port }), rows: shown().map((r) => ({ name: r.name, hubRow: r.hubRow, label: r.label, kind: r.kind, paid: r.paid, signin: r.signin, place: r.place, ...(r.map ? { map: r.map } : {}), ...(r.queued ? { queued: true } : {}), limited: r.limited, hubLabel: r.hubLabel, offline: isOffline(r.hubId) || !linkUp(r.hubId) })) };
     const sig = JSON.stringify(data);
     if (sig === written) return;
     written = sig;
@@ -339,6 +339,16 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
     saveRows(data);
   }
 
+  // A session of this computer: on loopback, or on one of this computer's own addresses, where a dashboard started with
+  // `hoprig serve --host <address>` listens alone (rows.mjs gives the session that address). Never through a proxy. The
+  // session's key comes as a bearer token, which sameComputer takes for the mark of another computer: it is left out of
+  // that look only; the key itself is checked next.
+  const fromHere = (req) => {
+    if (fromLoopback(req)) return true;
+    const { authorization: _key, ...headers } = req.headers || {};
+    return sameComputer({ socket: req.socket, headers });
+  };
+
   /** /hub/p/<row>/v1/...: a session's request on this computer, carried to the hub. */
   async function sessionRequest(req, res, rowName, rest, search) {
     const deny = (status, type, message) => {
@@ -346,7 +356,7 @@ export function hubprovFeature(ctx, { machines = null, relay: relayOpts = {}, no
       apiError(res, status, type, message);
       return true;
     };
-    if (!fromLoopback(req)) return deny(404, 'not_found_error', 'not found');
+    if (!fromHere(req)) return deny(404, 'not_found_error', 'not found');
     const key = presentedKey(req);
     const row = keyRow(key, now());
     if (!row || row !== rowName) return deny(401, 'authentication_error', 'This key does not work here.');

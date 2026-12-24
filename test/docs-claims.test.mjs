@@ -735,7 +735,7 @@ test('the documents say main computer where the dashboard says it, and hub only 
 test('the install guide says HOPRIG_YES is no yes for root, as install.sh reads it', () => {
   const sh = read('install.sh');
   assert.match(sh, /ROOT_YES=0/);
-  assert.match(sh, /--yes \| -y\) YES=1; ROOT_YES=1;/, 'only the --yes word sets the root yes');
+  assert.match(sh, /--yes \| -y\) ROOT_YES=1;/, 'only the --yes word sets the root yes');
   assert.doesNotMatch(sh, /ROOT_YES=\$\{?HOPRIG_YES/, 'the variable never sets the root yes');
   assert.match(sh, /\[ "\$ROOT_YES" = 1 \] && return 0/);
   assert.match(flat(read('docs/INSTALL.md')), /`HOPRIG_YES` in the environment is not a yes here: only `--yes` on the command line is\./);

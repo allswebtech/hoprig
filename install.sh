@@ -27,11 +27,10 @@ main() {
   if can_ask; then exec </dev/tty; else exec </dev/null; fi
 
   MIN_NODE=24.13.1 # the same as src/nodefloor.mjs (major.minor.patch)
-  NVM_VERSION=v0.40.8 # https://github.com/nvm-sh/nvm/releases (pinned: a release several weeks old)
+  NVM_VERSION=v0.41.0 # https://github.com/nvm-sh/nvm/releases (pinned: a release several weeks old)
   # Until the package is on npm the default is the repository's main branch as a tarball, which npm installs directly.
   # The same address as hoprigSource() in src/paths.mjs, which the update and its version lookup read.
   SOURCE=${HOPRIG_SOURCE:-https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz}
-  YES=${HOPRIG_YES:-0}
   STAY_ROOT=0
   # As root (work_find below): --yes is his yes to make the work user, given on the command line only (never by the
   # variable); --user NAME names it; --no-admin gives it no administrator rights; --dry-run lists and makes nothing.
@@ -58,7 +57,7 @@ main() {
       continue
     fi
     case $a in
-      --yes | -y) YES=1; ROOT_YES=1; set -- "$@" "$a" ;;
+      --yes | -y) ROOT_YES=1; set -- "$@" "$a" ;;
       --stay-root) STAY_ROOT=1; set -- "$@" "$a" ;;
       --dry-run) DRY_RUN=1; set -- "$@" "$a" ;;
       --user) next=user ;;
@@ -114,6 +113,7 @@ main() {
       LREL=${HOPRIG_OS_RELEASE:-/etc/os-release}
       # A readable file that does not parse (a hand-edited or broken os-release) aborts the subshell with a syntax
       # error before `|| :` can run, so the `|| LOS=` catches the whole substitution: the locale line still prints.
+      # shellcheck disable=SC1090 # the os-release file is named by a variable on purpose (a test hands its own)
       LOS=$( if [ -r "$LREL" ]; then . "$LREL" 2>/dev/null || :; fi; printf ' %s %s ' "${ID:-}" "${ID_LIKE:-}") || LOS=' '
       LFIX="export LANG=C.UTF-8 in your shell's start file"
       case $LOS in *' debian '*) LFIX="sudo dpkg-reconfigure locales (choose $LVAL)" ;; esac
@@ -406,9 +406,9 @@ app_menu_entry() {
 # with a shell redirect. Root's own login, password and SSH settings are never changed. One implementation: set-up,
 # `service install`, the move and the hub run this file for it.
 
-# Reads one `getent passwd` line into WE_NAME, WE_UID, WE_GID, WE_COMMENT, WE_HOME.
+# Reads one `getent passwd` line into WE_NAME, WE_UID, WE_GID, WE_HOME (the password and comment fields are skipped).
 work_entry() {
-  IFS=: read -r WE_NAME _ WE_UID WE_GID WE_COMMENT WE_HOME _ <<EOF
+  IFS=: read -r WE_NAME _ WE_UID WE_GID _ WE_HOME _ <<EOF
 $1
 EOF
 }
@@ -680,6 +680,7 @@ work_make() {
 
 # The newest Node bin folder of the user's own nvm, or nothing (userNodeBin in src/setup/asuser.mjs).
 work_node_bin() {
+  # shellcheck disable=SC2010 # only names that are a whole version number pass the grep; nothing else is read
   v=$(ls "$WU_HOME/.nvm/versions/node" 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)
   [ -z "$v" ] || printf '%s' "$WU_HOME/.nvm/versions/node/v$v/bin"
 }
