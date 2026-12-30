@@ -153,7 +153,7 @@ test('proposals: a draft rule the owner accepts or dismisses; never approved by 
   const d = await deskStore(H.tmp);
   const p = A.makeProposal(d.store, { words: R.normalize('home delivery hai'), count: 6, sample: 'Home delivery hai?', text: 'Yes, within 5 km.', now: d.now() });
   assert.equal(A.makeProposal(d.store, { words: R.normalize('home delivery hai'), count: 7, sample: 'x', text: null, now: d.now() }), null, 'one proposal per question');
-  const list = A.listRules(d.store, OWNER);
+  const list = A.listRules(d.store, OWNER, { now: d.now() });
   assert.equal(list.proposals.length, 1);
   assert.equal(list.rules.find((r) => r.id === p.rule).state, 'draft');
   assert.equal(list.rules.find((r) => r.id === p.rule).proposed, true);
@@ -162,8 +162,8 @@ test('proposals: a draft rule the owner accepts or dismisses; never approved by 
   const r = A.acceptProposal(d.store, OWNER, p.card, { now: d.now() });
   assert.equal(r.state, 'draft');
   assert.equal(r.proposed, false);
-  assert.equal(A.listRules(d.store, OWNER).proposals.length, 0);
+  assert.equal(A.listRules(d.store, OWNER, { now: d.now() }).proposals.length, 0);
   const q = A.makeProposal(d.store, { words: R.normalize('open on sunday'), count: 5, sample: 'Open on Sunday?', text: null, now: d.now() });
   A.dismissProposal(d.store, OWNER, q.card, { now: d.now() });
-  assert.equal(A.listRules(d.store, OWNER).rules.some((x) => x.id === q.rule), false);
+  assert.equal(A.listRules(d.store, OWNER, { now: d.now() }).rules.some((x) => x.id === q.rule), false);
 });
