@@ -8,7 +8,7 @@ import path from 'node:path';
 import { loadConfig } from './config.mjs';
 import { ownFolder, readOwnProfile } from './profiles.mjs';
 import { profilesDir, stateDir } from './paths.mjs';
-import { replaceFile } from './replacefile.mjs';
+import { replaceFile, writeTmp } from './replacefile.mjs';
 
 export const DEFAULT_ROUTER_PORT = 7434;
 
@@ -26,7 +26,7 @@ function readJson(name, fallback) {
 function writeJson(name, data) {
   fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
   const tmp = `${file(name)}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data) + '\n', { mode: 0o600 });
+  writeTmp(tmp, JSON.stringify(data) + '\n', { mode: 0o600 });
   replaceFile(tmp, file(name));
 }
 

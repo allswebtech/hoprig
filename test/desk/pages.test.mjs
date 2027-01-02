@@ -27,6 +27,7 @@ let desk;
 const bodies = [];
 desk = deskStandIn({
   store, people, now: () => NOW,
+  features: [], // the core's screens; the feature pages have their own tests and demo.test.mjs
   send: async (number, chat, message) => (sent.push({ number, chat, message }), transports.get(number).send(chat, message)),
   onLink: async (number) => {
     const t = fakeTransport({ number, kind: 'qr' });
@@ -34,7 +35,7 @@ desk = deskStandIn({
     await t.start(async (ev) => {
       const r = store.ingest(ev);
       if (ev.type === 'link') desk.live.linking({ number, state: ev.state, qr: ev.qr ?? null, code: ev.code ?? null });
-      if (ev.type === 'linked') desk.live.linking({ number, state: r.state === 'open' ? 'open' : 'ended' }); // as Desk's server does
+      if (ev.type === 'linked') desk.live.linking({ number, state: r.state === 'open' ? 'open' : 'ended' }); // as Inbox's server does
       return r;
     });
   },
@@ -47,6 +48,7 @@ globalThis.fetch = async (url, init = {}) => {
 };
 
 const D = await import('../../web/desk/desk.js');
+const { linkSheet, paintSettings } = await import('../../web/desk/m/settings.js');
 const { WORDS } = D;
 // Only the linking records: a change would repaint later, in the middle of the next test.
 desk.live.listen((m) => m.linking && D.onLive(m));
@@ -107,7 +109,7 @@ test('Inbox: the chips, a row per contact with his last line and unread, groups 
   const group = rows.find((r) => words(r).includes('Test Group 1'));
   assert.ok(all(group).some((e) => words(e) === WORDS.group), 'the group mark');
   const dm = rows.find((r) => words(r).includes('Test Person 1'));
-  assert.equal(dm.attrs.href, `#chat=${chatOf('Test Person 1')}`, 'a chat link as Desk\'s own links (src/desk/routes.mjs)');
+  assert.equal(dm.attrs.href, `#chat=${chatOf('Test Person 1')}`, 'a chat link as Inbox\'s own links (src/desk/routes.mjs)');
   assert.ok(all(dm).some((e) => /\bcount\b/.test(e.className) && words(e) === '1'), 'unread: his live message; history never counts');
   await press(root, WORDS.waiting);
   const waiting = words(root);
@@ -282,14 +284,14 @@ test('Settings: numbers with their state; Link WhatsApp says what the QR way mea
   assert.ok(words(root).includes(WORDS.linked), words(root));
   D.closeSheet();
   media = { wide: false, coarse: true };
-  D.linkSheet();
+  linkSheet();
   w = words(root);
   assert.ok(w.includes('Get the code') && w.includes(WORDS.byQr), 'on a phone the pairing code comes first');
   media = { wide: true, coarse: false };
   D.closeSheet();
 });
 
-test('Settings, People: add a person to Desk, send a sign-in link (shown to copy when his Telegram is not linked)', async () => {
+test('Settings, People: add a person to Inbox, send a sign-in link (shown to copy when his Telegram is not linked)', async () => {
   await open('#/settings');
   const people = all(root).find((e) => e.tag === 'details' && words(e).startsWith(WORDS.people));
   assert.ok(words(people).includes('Neha') && words(people).includes(WORDS.addToDesk));
@@ -307,7 +309,7 @@ test('Settings, People: add a person to Desk, send a sign-in link (shown to copy
 test('Settings: an API number that needs a new token offers Paste a new token, for the same number', async () => {
   sys.run("UPDATE number SET state = 'token' WHERE id = ? AND id IN (SELECT id FROM seen)", sales);
   await open('#/settings');
-  await D.paintSettings(); // already on Settings: read the numbers again
+  await paintSettings(); // already on Settings: read the numbers again
   assert.ok(words(root).includes('Needs a new token'), words(root).slice(0, 600));
   await press(root, WORDS.newToken);
   const form = all(root).find((e) => e.tag === 'form' && words(e).includes(WORDS.newTokenHint));
@@ -326,7 +328,7 @@ test('Link WhatsApp again: the sheet says only its own phone links it (the code 
   const old = store.addNumber({ kind: 'qr', label: 'Old shop' });
   sys.run("UPDATE number SET phone = '918880000099', state = 'relink' WHERE id = ? AND id IN (SELECT id FROM seen)", old);
   await open('#/settings');
-  await D.paintSettings();
+  await paintSettings();
   const row = all(root).filter((e) => /\bnum-row\b/.test(e.className)).find((e) => words(e).includes('Old shop'));
   assert.ok(row && words(row).includes(WORDS.linkWhatsApp), words(root).slice(0, 600));
   media = { wide: false, coarse: true };
@@ -343,7 +345,7 @@ test('Link WhatsApp again: the sheet says only its own phone links it (the code 
   assert.equal(transports.get(old).loggedOut, true);
   // A new number's sheet has no such line, and its end says the plain words.
   D.closeSheet();
-  D.linkSheet();
+  linkSheet();
   assert.ok(!words(root).includes('its own phone'), words(root));
   assert.equal(D.errorWords('other-phone'), WORDS.errors['other-phone']);
   media = { wide: true, coarse: false };
@@ -416,7 +418,7 @@ test('the demo\'s made-up chats answer every screen\'s routes in shape', async (
   s.close();
 });
 
-test('the demo server answers a fault of its own as Desk does: the plain code, no message or stack; the error goes to its terminal', async () => {
+test('the demo server answers a fault of its own as Inbox does: the plain code, no message or stack; the error goes to its terminal', async () => {
   const told = [];
   const was = console.error;
   console.error = (...a) => told.push(a);

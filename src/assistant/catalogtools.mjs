@@ -127,7 +127,9 @@ export async function readRow(ops, row, args, computerName) {
 const SYNONYMS = { chalao: 'start run', band: 'stop', roko: 'stop', dikhao: 'show read list', kholo: 'open', badlo: 'change', ruko: 'stop', update: 'update upgrade', restart: 'restart', live: 'ship live release', release: 'ship live release', gateway: 'gateway', night: 'schedule schedules automation', nightly: 'schedule schedules automation', daily: 'schedule schedules automation', weekly: 'schedule schedules automation', schedule: 'schedule schedules automation', morning: 'schedule schedules automation' };
 // Words that say nothing about WHICH act: they are not matched (a question about changes matched every row whose text begins "Changes").
 const FILLER = new Set(['me', 'my', 'the', 'what', 'which', 'is', 'are', 'in', 'of', 'to', 'for', 'and', 'all', 'now', 'please', 'repo', 'project', 'folder', 'show', 'see', 'tell']);
-const words = (q) => String(q).toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !FILLER.has(w)).flatMap((w) => [w, ...(SYNONYMS[w] ? SYNONYMS[w].split(' ') : [])]);
+// Beside the word "skill", a hyphenated word is that skill's name ("pdf-tools"): its parts are not searched for.
+const unnamed = (q) => (/\bskills?\b/.test(q) ? q.replace(/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/g, ' ') : q);
+const words = (q) => unnamed(String(q).toLowerCase()).split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !FILLER.has(w)).flatMap((w) => [w, ...(SYNONYMS[w] ? SYNONYMS[w].split(' ') : [])]);
 
 /**
  * The facts of a folder's git state, which look reads by their own ids (looktool.mjs FREQUENT): find_acts offers them like acts, so a

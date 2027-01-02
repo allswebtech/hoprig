@@ -34,6 +34,8 @@ const clean = cleanLine;
  * and nothing moves.
  */
 export const busyText = (s) => /not your usage limit|\bthe gateway is busy\b|\bgateway_busy\b/i.test(String(s ?? '').slice(0, READ * 4));
+/** An endpoint's words for a model name it does not serve. */
+export const MODEL_FAULT = /ambiguous model|issue with the selected model|unable to determine provider for model|\binvalid model\b|\bmodel:?\b[^.]{0,80}\b(not found|does not exist|doesn't exist)\b/i;
 const GATEWAY_ACCOUNT = /connected in this gateway was refused|connection\(s\) (?:authentication expired|banned by upstream)|reconnect in the dashboard|^(?:Failed to authenticate\. )?(?:API Error: 40[13] )?\[40[13]\]: .{0,200}\(40[13]\)\]/i;
 const clip = (s) => (s.length > CUT ? `${s.slice(0, CUT - 1).replace(/[\uD800-\uDBFF]$/, '')}…` : s);
 
@@ -101,7 +103,7 @@ export function classify(record = {}) {
     || ((error === 'invalid_request' || error === 'unknown') && !status);
   if (turnedDown) {
     if (/safeguards flagged|can't help with this|\/legal\/aup\b/i.test(text)) return name('refusal');
-    if (/ambiguous model|issue with the selected model|unable to determine provider for model|\binvalid model\b|\bmodel:?\b[^.]{0,80}\b(not found|does not exist|doesn't exist)\b/i.test(text)) return name('model');
+    if (MODEL_FAULT.test(text)) return name('model');
     // A gateway's combo none of whose steps can see: "No model in combo <name> accepts images, and this request has images (…)".
     if (/image input is not supported|input is not supported|does not support image|\baccepts images\b[^.]{0,40}\bhas images\b/i.test(text)) return name('input');
   }

@@ -13,7 +13,7 @@ const home = path.join(tmp, 'home');
 Object.assign(process.env, { HOME: home, USERPROFILE: home, HOPRIG_CONFIG_DIR: path.join(home, 'cfg'), HOPRIG_STATE_DIR: path.join(home, 'state') });
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const { qrTransport, createTransport } = await import('../../../src/desk/qr/transport.mjs');
+const { qrTransport, createTransport, STABLE_MS } = await import('../../../src/desk/qr/transport.mjs');
 const { outId } = await import('../../../src/desk/qr/send.mjs');
 const { makeOutbox, queueOut } = await import('../../../src/desk/outbox.mjs');
 const { openStore, SYSTEM } = await import('../../../src/desk/store.mjs');
@@ -93,6 +93,7 @@ test('keeps the contract, and opens Baileys with socket.mjs\'s options', async (
   assert.equal(o.markOnlineOnConnect, false);
   assert.deepEqual(o.browser, ['Mac OS', 'Desktop', '14.4.1']);
   assert.equal(o.syncFullHistory, true);
+  assert.equal(o.persistAllMessageSecrets, false);
   assert.equal(typeof o.cachedGroupMetadata, 'function');
   assert.equal('version' in o, false, 'the WhatsApp version Baileys ships');
   assert.equal(B.latestCalls, 0, 'never fetchLatestWaWebVersion');
@@ -213,6 +214,32 @@ test('the close table: 440 replaced, 403 banned, a code outside the table change
   assert.equal(events.at(-1).reason, 'changed');
   assert.equal(B.sockets.length, 5);
   s.close();
+});
+
+test('a login refused right after `open` still ends the link; a link that stayed open starts the counts again', async () => {
+  const short = await setup({ linked: true });
+  for (let i = 0; i < 5; i += 1) {
+    short.B.last.open();
+    short.B.last.close(500);
+    await short.settle();
+    await short.timers.fire();
+  }
+  assert.equal(short.t.status().reason, 'changed', 'the fifth in a row, though each said open first');
+  assert.equal(short.B.sockets.length, 5);
+  short.s.close();
+  const long = await setup({ linked: true });
+  for (let i = 0; i < 6; i += 1) {
+    long.B.last.open();
+    await long.settle();
+    long.clock.t += STABLE_MS;
+    long.B.last.close(500);
+    await long.settle();
+    await long.timers.fire();
+  }
+  assert.equal(long.t.status().state, 'connecting');
+  assert.equal(long.B.sockets.length, 7);
+  await long.t.stop();
+  long.s.close();
 });
 
 test('a link not taken in 4 minutes ends; until then a closed QR socket comes back', async () => {
@@ -480,7 +507,7 @@ test('one socket per number: a second transport is refused while the first runs;
   s.close();
 });
 
-test('a phone another number of Desk has: the store refuses the link and the transport logs it out', async () => {
+test('a phone another number of Inbox has: the store refuses the link and the transport logs it out', async () => {
   const { B, t, n, s, settle, state, events } = await setup({ phoneTaken: true });
   B.last.open();
   await settle();
@@ -603,7 +630,7 @@ test('Link again after an end starts clean: QR events shown again, the close cou
   s.close();
 });
 
-test('createTransport: the entry Desk loads; with the store a send knows his last message after a restart', async () => {
+test('createTransport: the entry Inbox loads; with the store a send knows his last message after a restart', async () => {
   const B = fakeBaileys();
   const s = openStore(path.join(tmp, 'entry.sqlite'));
   const n = s.addNumber({ kind: 'qr', label: 'Shop' });
@@ -666,4 +693,15 @@ test('with the outbox (src/desk/outbox.mjs): a queued reply is sent once, the ec
   await t.stop();
   s.close();
   assert.deepEqual(errors, []);
+});
+
+test('send: a first message only by a person\'s press, only to one who never wrote', async () => {
+  const { B, t, s } = await setup({ linked: true });
+  const chat = { thread: '919990000077@s.whatsapp.net', kind: 'direct' };
+  await assert.rejects(t.send(chat, { key: 'o_rule001', body: 'hi' }, { author: 'rule', first: true }), (e) => e.code === 'replies-only', 'never a rule');
+  await assert.rejects(t.send({ ...chat, kind: 'group' }, { key: 'o_group01', body: 'hi' }, { author: 'person', first: true }), (e) => e.code === 'replies-only');
+  const sent = await t.send(chat, { key: 'o_first77', body: 'hi' }, { author: 'person', first: true });
+  assert.deepEqual(B.last.sent.map((x) => [x.jid, x.options.messageId]), [[chat.thread, sent.externalId]]);
+  await t.stop();
+  s.close();
 });

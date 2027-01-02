@@ -36,6 +36,28 @@ export const dbFile = (data) => path.join(data, 'storage.sqlite');
 /** Where the snapshot of gateway `id` is kept (one at a time, replaced by the next update). */
 export const snapshotFile = (id) => path.join(stateDir(), 'addons', `${id}-snapshot`, 'storage.sqlite');
 
+/** Beside the snapshot once the update it was made for has passed its proof; its time is the proof's. */
+const provenFile = (id) => path.join(path.dirname(snapshotFile(id)), 'proven');
+/** The snapshot holds the gateway's keys: it goes this long after the update was proven. */
+export const SNAPSHOT_KEEP_MS = 3 * 24 * 3600_000;
+
+/**
+ * Remove the snapshot of gateway `id` once its update has been proven for SNAPSHOT_KEEP_MS. A snapshot whose update was
+ * not proven (it failed, its database could not be put back, or an older Hoprig made it) stays until the next update
+ * replaces it. → true when it was removed.
+ */
+export function dropProvenSnapshot(id, { now = Date.now() } = {}) {
+  let at;
+  try {
+    at = fs.statSync(provenFile(id)).mtimeMs;
+  } catch {
+    return false;
+  }
+  if (now - at < SNAPSHOT_KEEP_MS || updateHeld(id)) return false;
+  fs.rmSync(path.dirname(snapshotFile(id)), { recursive: true, force: true });
+  return true;
+}
+
 /** The bytes of the files under `dir` (links not followed); 0 when there is none. */
 export function folderBytes(dir) {
   let n = 0;
@@ -384,6 +406,7 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
   let snap = null;
   if (dbBytes > 0) {
     onLine(`Keeping a copy of ${title}'s database for the way back…`);
+    fs.rmSync(provenFile(id), { force: true }); // first: the new snapshot is not proven
     const s = await snapshot(db, snapshotFile(id));
     if (!s.ok) {
       drop();
@@ -447,6 +470,14 @@ async function stagedLocked(ctx, { target = ctx.pin, onLine = () => {}, room = r
     }
     const stopMs = was ? Date.now() - t0 : 0;
     if (proof.ok) {
+      // Proven only when the new version ran and passed: one that was not running proves nothing yet.
+      if (was && snap) {
+        try {
+          fs.writeFileSync(provenFile(id), '', { mode: 0o600 });
+        } catch {
+          /* the snapshot stays until the next update */
+        }
+      }
       try {
         pruneFolders(id, { inUse: (dir) => dir === stage.dir });
       } catch {

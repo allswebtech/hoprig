@@ -95,7 +95,7 @@ test('a Claude subscription: Claude Code\'s own models for it, read for one vers
   assert.equal(v.models.find((m) => m.id === 'opus[1m]').window1m, true);
   // subs340: read from Claude Code 2.1.340. Its menu offers no [1m] form of Fable (plain Fable is 1M by itself): none is
   // shown; typed, fable[1m] is still taken (the alias table).
-  assert.equal(SUBSCRIPTION_READ.version, '2.1.340');
+  assert.equal(SUBSCRIPTION_READ.version, '2.1.358');
   assert.equal(v.models.find((m) => m.id === 'fable[1m]'), undefined);
   for (const m of v.models.filter((x) => x.window1m)) assert.ok(ids.includes(m.id.replace(/\[1m\]$/, '')), `${m.id}: its model is offered too`);
   assert.equal(new Set(ids).size, ids.length, 'each model once');

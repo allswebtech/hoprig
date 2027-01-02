@@ -76,6 +76,8 @@ const NOT_STARTS = {
   'POST /api/updates/run': 'updates a program', 'POST /api/pc/kill': 'ends a process',
   'POST /api/pc/power': 'reboots: the restore afterwards brings each session back with its own mark (automation/restore.mjs)',
   'POST /api/work/plans': 'writes a plan file; starts nothing', 'POST /api/work/plans/[^/]+': 'writes a plan file; starts nothing',
+  'POST /api/providers/[^/]+/set': 'writes a provider\'s model, map and name, and checks it; no coding tool starts',
+  'POST /api/gatewayhost/[^/]+/combos/make': 'a combo at the gateway; no coding tool starts', 'POST /api/gatewayhost/[^/]+/combos/[^/]+/remove': 'removes a combo at the gateway',
   'POST /api/machine/label': 'a name', 'POST /api/machines/[^/]+/rename': 'a name',
   'POST /api/addons/(?!public-link/)[^/]+/(start|stop)': 'an add-on\'s service, no coding tool',
   'POST /api/addons/(?!public-link/)[^/]+/(install|update)': 'an add-on\'s install, on his card', 'POST /api/public-link': 'off only',

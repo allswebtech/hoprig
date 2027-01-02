@@ -15,7 +15,8 @@ import { decide } from './rules.mjs';
 import { draftFor, pickFor } from './tia.mjs';
 import { chatLink, pushOwner, tellPerson } from './tell.mjs';
 
-const inContactChats = 'chat_id IN (SELECT id FROM chat WHERE contact_id = ? AND number_id IN (SELECT id FROM seen))';
+// His own chats only: what he wrote under a public post is no part of the conversation with him.
+const inContactChats = 'chat_id IN (SELECT id FROM chat WHERE kind = \'direct\' AND contact_id = ? AND number_id IN (SELECT id FROM seen))';
 
 /** The facts decide() needs about one stored message. → the facts, or null when it is not a live message in a chat. */
 export function factsOf(store, messageId, now) {
@@ -69,6 +70,21 @@ async function tellAssigned(store, deps, chatId, who) {
   return tellPerson(store, deps, { person: who, kind: 'chat-given', link: chatLink(address, chatId), address });
 }
 
+const optOut = (store, f, now) => {
+  store.view(SYSTEM).run('UPDATE contact SET opted_out = 1 WHERE id = ? AND id IN (SELECT contact_id FROM chat WHERE number_id IN (SELECT id FROM seen))', f.contact.id);
+  store.audit({ kind: 'opt-out', actor: 'system', number: f.number.id, chat: f.chat.id, contact: f.contact.id, at: now });
+};
+
+/**
+ * A STOP counts the moment it is stored, before the steps that wait their turn (one of them may wait long for Tia):
+ * a campaign or a follow-up sends meanwhile. The steps then find the contact opted out.
+ */
+export function markStop(store, res, now) {
+  if (!res || res.type !== 'message' || !res.stored || res.history) return;
+  const f = factsOf(store, res.messageId, now);
+  if (f && decide(f).action === 'opt-out') optOut(store, f, now);
+}
+
 /**
  * The steps for one ingest result (store.ingest's answer). Only a newly stored live message goes on: a duplicate, history, a
  * status, a group event do nothing here. → { action, ... } what was done (for the live page and the tests)
@@ -85,8 +101,7 @@ export async function afterIngest(store, res, deps) {
     case 'held':
       return d;
     case 'opt-out':
-      sys.run('UPDATE contact SET opted_out = 1 WHERE id = ? AND id IN (SELECT contact_id FROM chat WHERE number_id IN (SELECT id FROM seen))', f.contact.id);
-      store.audit({ kind: 'opt-out', actor: 'system', number: f.number.id, chat: f.chat.id, contact: f.contact.id, at: now });
+      optOut(store, f, now);
       return d;
     case 'rule': {
       const out = { action: 'rule', rule: d.rule.id, outbox: null, assigned: null, told: null };

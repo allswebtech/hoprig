@@ -183,6 +183,8 @@ export function textHash(text, file = null) {
 
 // ---- one rule ----
 
+const WHATSAPP = Object.freeze(['qr', 'api']);
+
 /**
  * Why a rule cannot answer here, or null. `rule` is approve.mjs parseRule's shape; `f` the facts of decide().
  * 'draft' | 'off' | 'deleted' | 'text-changed' | 'number' | 'to-whom'.
@@ -192,7 +194,9 @@ export function ruleBlocked(rule, f) {
   if (rule.state !== 'approved') return 'draft';
   if (!rule.on) return 'off';
   if (!rule.textHash || textHash(rule.text, rule.file) !== rule.textHash) return 'text-changed';
-  if (rule.numbers.length && !rule.numbers.includes(f.number.id)) return 'number';
+  // "Every number" (none named) is the WhatsApp numbers he approved it for, never an account of another channel added
+  // later: that one only when the rule names it.
+  if (rule.numbers.length ? !rule.numbers.includes(f.number.id) : !WHATSAPP.includes(f.number.kind)) return 'number';
   if (rule.toWhom === 'new' && !f.contact.isNew) return 'to-whom';
   return null;
 }
@@ -250,7 +254,8 @@ const ORDER = ['words', 'first', 'closed'];
  *   { action: 'waiting', why? }                   a person's turn (routing, a draft when asked)
  */
 export function decide(f) {
-  if (f.chat.kind === 'group') return { action: 'stop', why: 'group' };
+  // A group, and a public thread (a rule never answers in public).
+  if (f.chat.kind !== 'direct') return { action: 'stop', why: f.chat.kind };
   if (f.chat.history) return { action: 'stop', why: 'history' };
   if (f.message.direction !== 'in') return { action: 'stop', why: 'own' };
   if (f.contact.optedOut) return { action: 'stop', why: 'opted-out' };

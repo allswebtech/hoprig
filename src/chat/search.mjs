@@ -51,7 +51,7 @@ export function searchChats(chats, words, { max = HITS_MAX } = {}) {
   for (const c of list) {
     let hit = null;
     let turn = null;
-    for (const e of c.events || []) {
+    for (const e of (c.searchable ? c.searchable() : c.events) || []) {
       if (e.agent) continue; // a helper's own steps: its call and result are the conversation's
       if (e.kind === 'user') turn = e.messageId || null;
       if (e.kind !== 'user' && e.kind !== 'text') continue;

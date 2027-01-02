@@ -15,7 +15,8 @@
 //      ready before, it runs from the new folder, in a scope or service of its own, at the asked version;
 //   5. a failed proof is the way back: stop → the pointer back → the snapshot back → start → the same proof for the old
 //      version. The mark goes off only then.
-// A folder that is neither the current one nor the previous one goes a day later (pruneFolders).
+// A folder that is neither the current one nor the previous one goes a day later (pruneFolders). The database snapshot
+// goes three days after an update that passed its proof (dropProvenSnapshot); any other stays until the next update.
 //
 // The staged update itself (stagedUpdate) and what it reads of a running gateway are in gatewaystage.mjs, which the
 // add-on imports. Here are the seams (DESIGN-doctor-update section 11): updateGateway, gatewayQuiet,

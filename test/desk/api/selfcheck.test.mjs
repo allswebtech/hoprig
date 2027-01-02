@@ -59,7 +59,7 @@ test('selfcheck: the address is proven when the hook answers the challenge; a wr
   await new Promise((rs) => other.listen(0, '127.0.0.1', rs));
   r = await S.proveAddress({ url: `http://127.0.0.1:${other.address().port}/hook/whatsapp/${NUMBER}`, verifyToken: F.VERIFY_TOKEN });
   assert.equal(r.ok, false);
-  assert.match(r.why, /not Desk/);
+  assert.match(r.why, /not Inbox/);
   other.closeAllConnections?.();
   await new Promise((rs) => other.close(rs));
 });

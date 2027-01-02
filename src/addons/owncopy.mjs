@@ -89,8 +89,14 @@ export function pruneFolders(id, { now = Date.now(), inUse = () => false } = {})
       gone.push(dir);
     } else retired[n] = at;
   }
-  writePointer(id, { ...p, retired });
+  // Written only when a mark changed: the sweep calls this hourly.
+  if (JSON.stringify(retired) !== JSON.stringify(p.retired)) writePointer(id, { ...p, retired });
   return gone;
+}
+
+/** The folders marked retired a day or longer ago: what pruneFolders would remove now (`inUse` aside). */
+export function dueFolders(id, { now = Date.now() } = {}) {
+  return Object.entries(readPointer(id)?.retired || {}).filter(([, at]) => now - at >= DAY).map(([n]) => folderOf(id, n || null));
 }
 
 /** The first version number in the text a program prints, or null. */

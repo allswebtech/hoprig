@@ -1,0 +1,42 @@
+{
+  "about": "Every key of the dashboard's main settings (POST /api/settings): how a chat and Tia change it, or why only the owner does. test/assistant/setting-ways.test.mjs reads the keys from the code and fails for a new one with neither.",
+  "server": {
+    "quickActions": { "way": "change-setting quick_actions" },
+    "roots": { "way": "change-setting folder_roots" },
+    "publicUrl": { "way": "change-setting public_url" },
+    "uploadsDir": { "way": "change-setting uploads_dir" },
+    "uploadMaxMB": { "way": "change-setting upload_max_mb" },
+    "getStartedDismissed": { "way": "change-setting get_started_dismissed" },
+    "reach": { "why": "How far Files and the editor reach on this computer (the whole disk) is a safety rule: Settings, Security." },
+    "notify": { "why": "Where notifications are sent is an address outside this computer that may carry a token: he types it on Settings, Notifications." },
+    "allowedOrigins": { "why": "Which other addresses may open the dashboard opens this computer to the network: Settings, Security." },
+    "trustProxy": { "why": "Whether a proxy's word on the visitor is trusted decides who the sign-in limit counts: Settings, Security." }
+  },
+  "autoSwitch": {
+    "enabled": { "way": "auto-mode" },
+    "order": { "way": "auto-mode" },
+    "returnToPreferred": { "way": "auto-mode" },
+    "mode": { "way": "auto-mode" },
+    "backWhen": { "way": "auto-mode" },
+    "carryRestart": { "way": "auto-mode" },
+    "payPerUse": { "way": "auto-mode" },
+    "prompt": { "way": "change-setting auto_continue_prompt" },
+    "cooldownMinutes": { "way": "change-setting auto_cooldown_minutes" }
+  },
+  "sessionDefaults": {
+    "model": { "way": "change-setting new_session_model" },
+    "effort": { "way": "change-setting new_session_effort" },
+    "lead": { "way": "change-setting new_session_lead" },
+    "others": { "way": "change-setting new_session_others" },
+    "helpers": { "way": "change-setting new_session_helpers" },
+    "permissionMode": { "why": "What every new session may do unasked is a safety rule: a chat may only make it stricter (set_up), the rest is Settings, New sessions." }
+  },
+  "top": {
+    "autoSwitch": { "way": "auto-mode" },
+    "server": { "way": "change-setting" },
+    "sessionDefaults": { "way": "change-setting" },
+    "sessionTitles": { "way": "change-setting session_titles" },
+    "chatSetup": { "way": "change-setting chat_setup" },
+    "stayRoot": { "why": "Keeping Hoprig on root is chosen by typing its sentence yourself, never by one press: Settings." }
+  }
+}

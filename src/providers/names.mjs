@@ -5,22 +5,24 @@
 // gateway answered "400 Ambiguous model"). The provider check (check.mjs) asks for each of these names as a session
 // sends them, after the session's map where its switch is on (sessionmap.mjs).
 //
-// Read from Claude Code 2.1.328 against a stand-in endpoint: `--model opus` sent claude-opus-5-5, `sonnet`
-// claude-sonnet-5-5, `haiku` claude-haiku-5-5, `fable` claude-fable-5-2, no model at all claude-opus-5-5. The chains
-// are each model's `fallback_3p` in that version's model data, followed to their end (a model with none): how many
-// steps the tool walks on one refusal was not measured, so every name it may reach is asked.
+// Read from Claude Code 2.1.358 against a stand-in endpoint: `--model opus` sent claude-opus-5-6, `sonnet`
+// claude-sonnet-5-6, `haiku` claude-haiku-5-5, `fable` claude-fable-5-2, no model at all claude-opus-5-6; refused, it
+// went on to opus-5-5 then opus-5, sonnet-5-5 then sonnet-5, and fable-5-1. This version's model data can no longer be
+// read as text, so the rest of each chain is 2.1.328's (`fallback_3p`, followed to its end): how many steps the tool
+// walks was not measured past those, so every name it may reach is asked. The aliases of an older Claude Code are in
+// the chains too.
 // Read again when a new Claude Code changes its aliases (docs/PROVIDERS.md says how).
 
-export const TOOL_VERSION = '2.1.328';
+export const TOOL_VERSION = '2.1.358';
 
 /** What each alias means today on an endpoint of the owner's choice (the model the tool starts on is `opus`'s). */
-export const ALIASES = Object.freeze({ opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' });
+export const ALIASES = Object.freeze({ opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' });
 
 /** Each chain: a name, then the names the tool falls back to in turn. */
 export const FALLBACKS = Object.freeze([
-  ['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-4-5', 'claude-opus-4-1'],
+  ['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-opus-4-5', 'claude-opus-4-1'],
   ['claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-5'],
-  ['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5', 'claude-sonnet-4-0'],
+  ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6', 'claude-sonnet-4-5', 'claude-sonnet-4-0'],
   ['claude-haiku-5-5', 'claude-haiku-4-5'],
   ['claude-haiku-4-5-20251001', 'claude-haiku-4-5'],
 ]);

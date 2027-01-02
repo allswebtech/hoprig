@@ -7,7 +7,9 @@
 //
 // It listens on 127.0.0.1 only, with Desk's security headers (the strict CSP), and keeps its store in a temp
 // folder that goes when it stops. The real Desk server is src/desk/server.mjs with routes.mjs; this file
-// answers only what the pages need, in the same shapes, and refuses with the same codes ({ error: <code> }).
+// answers only what the pages need, in the same shapes, and refuses with the same codes ({ error: <code> }). The
+// routes of the features (src/desk/features/) are answered by the features' own handlers, on the demo's store, with no
+// timer, no send and no network: Tia's calls get fixed words and every connect is refused.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -16,10 +18,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkShape, ShapeError } from '../desk/shape.mjs';
 import { ID_PREFIX, SYSTEM, memberViewer, newId, openStore, ownerViewer } from '../desk/store.mjs';
-import { RECORDS, ROUTES } from '../desk/routes.list.mjs';
+import { PAGES as FEATURE_PAGES, RECORDS, ROUTES } from '../desk/routes.list.mjs';
+import { channelList } from '../desk/channels/registry.mjs';
+import { writeAccount } from '../desk/mail/account.mjs';
+import { makeOutbox } from '../desk/outbox.mjs';
+import { loadFeatures } from '../desk/features/registry.mjs';
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'desk');
 const PAGES = { '/': ['index.html', 'text/html; charset=utf-8'], '/desk.js': ['desk.js', 'text/javascript; charset=utf-8'], '/desk.css': ['desk.css', 'text/css; charset=utf-8'] };
+/** The routes that would sign in somewhere or fetch from the network: the demo connects to nothing. */
+const CONNECTS = new Set(['social-connect', 'social-finish', 'mail-add', 'mail-older', 'meta-connect', 'meta-token', 'posts-connect', 'hosted-connect', 'posts-sources-run', 'grow-campaign-test']);
+/** Tia in the demo: the same fixed words for every question (the card's shape, or a text). */
+const DEMO_TIA = Object.freeze({
+  card: { about: 'A question about a price list and delivery.', wants: 'The prices, and delivery today.', next: 'Send the price list and say when delivery is possible.', tone: 'calm', category: 'price' },
+  translate: { text: 'Hello! Please send the price list, and can you deliver today?' },
+  write: { text: 'Namaste! Here is our price list. Delivery today is possible for orders before 4 pm.' },
+});
+const allFeatures = await loadFeatures();
+
 /** Desk's security headers (the strict CSP), on every answer. */
 export const HEADERS = Object.freeze({
   'Content-Security-Policy': "default-src 'self'; script-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'",
@@ -60,10 +76,12 @@ const parse = (j, d = null) => {
 /**
  * The stand-in. `store`: an open store; `me`: the person signed in (null: nobody); `people`: the team's people
  * ({ id, name, linked }); `onLink(number, phone)`: what a Link WhatsApp press starts (a fake transport in the tests);
- * `send(number, chat, message)`: the transport's send ({ externalId }), else the message is only stored.
+ * `send(number, chat, message)`: the transport's send ({ externalId }), else the message is only stored. `features`:
+ * the features answered ([]: the core's pages alone). `outboxTick`: how often a message that waits (Undo, send later) is
+ * looked at, 0 for only when a route asks.
  * → { handle(method, url, body), calls, live: { change, linking, listen }, me(person) }
  */
-export function deskStandIn({ store, me = { id: 'owner', name: 'Owner', role: 'owner', available: true }, people = [], onLink = null, send = null, computer = 'demo-computer', now = Date.now } = {}) {
+export function deskStandIn({ store, me = { id: 'owner', name: 'Owner', role: 'owner', available: true }, people = [], onLink = null, send = null, computer = 'demo-computer', now = Date.now, features = allFeatures, outboxTick = 0 } = {}) {
   let signedIn = me;
   const calls = [];
   const listeners = new Set();
@@ -88,16 +106,16 @@ export function deskStandIn({ store, me = { id: 'owner', name: 'Owner', role: 'o
   });
   const numbers = (v) => v.all('SELECT * FROM number WHERE id IN (SELECT id FROM seen) AND removed_at IS NULL ORDER BY created_at');
   const lastOf = (v, chatId) => v.get('SELECT direction, body, kind, history, at FROM message WHERE chat_id = ? AND chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen)) ORDER BY at DESC LIMIT 1', chatId);
-  const chatRows = (v) => v.all(`SELECT chat.*, number.label AS number_label, contact.name AS contact_name, contact.holder, contact.assignee, contact.merged_into,
+  const chatRows = (v, more = []) => v.all(`SELECT chat.*, number.label AS number_label, contact.name AS contact_name, contact.holder, contact.assignee, contact.merged_into,
       (SELECT identity.phone FROM identity WHERE identity.contact_id = chat.contact_id AND identity.number_id = chat.number_id LIMIT 1) AS peer_phone
     FROM chat JOIN number ON number.id = chat.number_id LEFT JOIN contact ON contact.id = chat.contact_id
-    WHERE chat.number_id IN (SELECT id FROM seen) AND number.removed_at IS NULL`);
+    WHERE chat.number_id IN (SELECT id FROM seen) AND number.removed_at IS NULL ${more.map((m) => `AND (${m.sql})`).join(' ')}`, ...more.flatMap((m) => m.params));
   const nameOf = (c) => (c.kind === 'group' ? c.title || 'Group' : c.contact_name || (c.peer_phone ? `+${c.peer_phone}` : 'Unknown'));
   const lineOf = (m) => (m ? (m.body ? m.body.slice(0, 300) : `[${m.kind}]`) : null);
   /** The inbox: a contact's direct chats on every number in one row (the newest), a group its own row. */
-  function inbox(v, show, q) {
+  function inbox(v, show, q, view) {
     const rows = new Map();
-    for (const c of chatRows(v)) {
+    for (const c of chatRows(v, filtersOf(show, view, signedIn))) {
       const key = c.kind === 'group' ? c.id : c.merged_into || c.contact_id;
       const last = lastOf(v, c.id);
       const was = rows.get(key);
@@ -217,9 +235,35 @@ export function deskStandIn({ store, me = { id: 'owner', name: 'Owner', role: 'o
     if (w && !w.open) throw new Refused(409, w.kind === 'qr' ? 'replies-only' : 'window-closed');
   };
 
+  // ---- the features (their own handlers) ----
+  const deskOfFeatures = {
+    store, now, features, pages: features.length ? FEATURE_PAGES : [], parts: {},
+    // Every number has a transport that only takes the message: nothing leaves this computer.
+    transports: { get: (number) => ({ send: async (chat, message) => (send ? send(number, chat, message) : { externalId: `local-${message.key}` }) }) },
+    log: () => {},
+    changed: (c) => live.change(c.kind, c.id),
+    address: async () => ({ url: null, kind: 'unknown' }),
+    dashboard: async (route, b) => {
+      if (route === 'POST /api/desk/tia') return { state: 'ok', text: JSON.stringify(DEMO_TIA[b.door] || DEMO_TIA.write) };
+      if (route === 'POST /api/desk/transcribe') return { state: 'off' };
+      return { ok: false };
+    },
+    scheduler: { every() {}, once() {}, remove() {}, kick() {} },
+    attach: async () => {},
+    detach: async () => {},
+    fetchMedia: async () => {},
+    addAccount: async () => {
+      throw new Refused(409, 'demo');
+    },
+  };
+  deskOfFeatures.outbox = makeOutbox({ store, transports: deskOfFeatures.transports, now, changed: (chat) => live.change('message', chat), tick: outboxTick });
+  for (const f of features) f.start?.(deskOfFeatures);
+  const fromFeatures = Object.assign({}, ...features.map((f) => f.HANDLERS ?? {}));
+  const filtersOf = (show, view, viewer) => features.map((f) => f.inbox?.({ show, view: view ?? null, viewer, at: now() })).filter(Boolean);
+
   // ---- the routes ----
   const A = {
-    me: (v) => ({ me: signedIn, numbers: numbers(v).map(numberRec) }),
+    me: (v) => ({ me: signedIn, numbers: numbers(v).map(numberRec), channels: channelList(), pages: deskOfFeatures.pages.filter((p) => p.who !== 'owner' || signedIn.role === 'owner') }),
     signin: (v, p, b) => {
       if (!/^[A-Za-z0-9_-]{20,64}$/.test(b.token) || b.token.startsWith('used')) throw new Refused(401, 'link-used-or-old');
       signedIn = me || { id: 'owner', name: 'Owner', role: 'owner', available: true };
@@ -227,7 +271,7 @@ export function deskStandIn({ store, me = { id: 'owner', name: 'Owner', role: 'o
     },
     signout: () => ((signedIn = null), { ok: true }),
     available: (v, p, b) => ((signedIn = { ...signedIn, available: b.available }), { ok: true }),
-    inbox: (v, p, b, q) => ({ rows: inbox(v, q.show || 'all', q.q), more: false }),
+    inbox: (v, p, b, q) => ({ rows: inbox(v, q.show || 'all', q.q, q.view), more: false }),
     search: (v, p, b, q) => ({ hits: v.search(q.q).slice(0, 50).map((x) => ({ chat: x.chat_id, message: x.id, at: x.at, line: String(x.body || '').slice(0, 300) })) }),
     chat: (v, p) => chatAnswer(v, p.chat),
     'chat-earlier': (v, p, b, q) => messages(v, chatRow(v, p.chat), q.before),
@@ -399,22 +443,29 @@ export function deskStandIn({ store, me = { id: 'owner', name: 'Owner', role: 'o
       if (route.who === 'owner' && signedIn.role !== 'owner') throw new Refused(403, 'owner-only');
       const b = route.body === null ? null : checkShape(typeof route.body === 'string' ? RECORDS[route.body] : route.body, body ?? {}, `${route.name} body`, RECORDS);
       const q = route.query ? checkShape(route.query, Object.fromEntries([...u.searchParams].map(([k, val]) => [k, /^(before)$/.test(k) ? Number(val) : val])), `${route.name} query`, RECORDS) : {};
+      if (CONNECTS.has(route.name)) throw new Refused(409, 'demo');
       const fn = A[route.name];
-      if (!fn) {
-        if (['export', 'contact-export', 'media'].includes(route.name)) return { status: 200, bytes: Buffer.from('{}'), type: 'application/json' };
-        throw new Refused(404, 'not-found');
-      }
+      const theirs = !fn && Object.hasOwn(fromFeatures, route.name) ? fromFeatures[route.name] : null;
+      // A file the demo has none of (a route that writes its answer itself).
+      if (route.answer === 'bytes' || route.name === 'meta-media') return { status: 200, bytes: Buffer.from('{}'), type: 'application/json' };
+      if (!fn && !theirs) throw new Refused(404, 'not-found');
       const v = signedIn ? viewOf() : store.view(SYSTEM);
-      const out = await fn(v, params, b, q);
+      const viewer = signedIn && (signedIn.role === 'owner' ? ownerViewer(signedIn.id) : memberViewer(signedIn.id));
+      const ctx = { route, params, query: q, body: b, desk: deskOfFeatures, me: signedIn, viewer, view: v, device: null };
+      const out = fn ? await fn(v, params, b, q) : await theirs(ctx);
+      // What the features add to a row and a chat, as Desk's own routes do.
+      if (route.name === 'inbox') for (const f of features) await f.decorateInbox?.(out.rows, ctx);
+      if (route.name === 'chat') for (const f of features) await f.decorateChat?.(out.chat, ctx);
       return { status: 200, body: checkShape(route.answer, out, `${route.name} answer`, RECORDS) };
     } catch (e) {
       if (e instanceof Refused) return { status: e.status, body: { error: e.message } };
+      if (e && Number.isInteger(e.status) && typeof e.code === 'string') return { status: e.status, body: { error: e.code } };
       // A page that sends a body or a query out of shape is refused, as Desk refuses it; an answer out of shape is the stand-in's fault.
       if (e instanceof ShapeError && (e.where.startsWith(`${route.name} body`) || e.where.startsWith(`${route.name} query`))) return { status: 400, body: { error: e.message } };
       throw e;
     }
   }
-  return { handle, calls, live, store, signOut: () => (signedIn = null), signIn: (p = me) => (signedIn = p) };
+  return { handle, calls, live, store, close: () => deskOfFeatures.outbox.stop(), signOut: () => (signedIn = null), signIn: (p = me) => (signedIn = p) };
 }
 
 // ---- made-up chats for the pictures and the demo ----
@@ -464,6 +515,33 @@ export function seedDemo(store, { now = Date.now() } = {}) {
   return { shop, sales };
 }
 
+/**
+ * What the feature pages show, added through their own routes so it is what Desk would hold: an email and a Bluesky
+ * account, labels, saved replies, a segment, a post waiting for its time and a draft. Call it after seedDemo, with
+ * Hoprig's folders pointing at a folder of the demo's own (an account's settings are a file).
+ */
+export async function seedMore(desk, { now = Date.now() } = {}) {
+  const { store } = desk;
+  const mail = store.addNumber({ kind: 'email', label: 'Orders mail' });
+  const sky = store.addNumber({ kind: 'bluesky', label: 'Sharma Sweets on Bluesky' });
+  writeAccount(mail, { address: 'orders@example.test', user: 'orders@example.test', password: 'made-up', imapHost: 'imap.example.test', imapPort: 993, imapSecurity: 'tls', smtpHost: 'smtp.example.test', smtpPort: 465, smtpSecurity: 'tls', aliases: [], blocked: [] });
+  store.ingest({ number: mail, at: now, type: 'linked', self: { externalId: 'orders@example.test', name: 'Orders mail' } });
+  store.ingest({ number: sky, at: now, type: 'linked', self: { externalId: 'did:example:shop', name: 'Sharma Sweets' } });
+  const neha = { externalId: 'neha@example.test', name: 'Neha Gupta' };
+  store.ingest({ number: mail, at: at(now, 55), type: 'message', chat: { thread: 'demo-mail-1', kind: 'direct', peer: neha }, message: { externalId: 'DEMOM1', direction: 'in', from: neha, at: at(now, 55), kind: 'text', subject: 'Gift boxes for a wedding', body: 'Hello, we need 120 gift boxes for the 14th. What would they cost?' } });
+  const ok = async (url, body) => {
+    const r = await desk.handle('POST', url, body);
+    if (r.status !== 200) throw new Error(`demo: ${url} answered ${r.status} ${r.body.error}`);
+    return r.body;
+  };
+  await ok('/api/organise/labels', { name: 'Wedding' });
+  await ok('/api/organise/replies', { title: 'Opening hours', body: 'We are open every day from 9 am to 9 pm.' });
+  await ok('/api/grow/segments', { name: 'Talking now', stages: ['talking'] });
+  await ok('/api/posts/save', { body: 'Fresh kaju katli from 9 am today.', due: now + 26 * 3_600_000, targets: [{ account: sky, media: [] }] });
+  await ok('/api/posts/save', { body: 'Our festive boxes are ready to order.', targets: [{ account: sky, media: [] }] });
+  return { mail, sky };
+}
+
 /** The stand-in as an HTTP server on 127.0.0.1 (the pages, the routes, the live socket). → { url, server, close() } */
 export async function serveStandIn(desk, { port = 0 } = {}) {
   const server = http.createServer(async (req, res) => {
@@ -483,13 +561,15 @@ export async function serveStandIn(desk, { port = 0 } = {}) {
           return send(400, 'application/json', JSON.stringify({ error: 'Not JSON.' }));
         }
       }
+      const module = req.method === 'GET' ? /^\/m\/([a-z][a-z0-9-]{0,30}\.js)$/.exec(req.url) : null;
+      if (module) return send(200, 'text/javascript; charset=utf-8', fs.readFileSync(path.join(WEB, 'm', module[1])));
       const out = await desk.handle(req.method, req.url, body);
       if (out.page) return send(200, out.page[1], fs.readFileSync(path.join(WEB, out.page[0])));
       if (out.bytes) return send(200, out.type, out.bytes);
       send(out.status, 'application/json', JSON.stringify(out.body));
     } catch (e) {
       // As Desk's server: the page gets the plain code, the error itself goes to the terminal of the demo.
-      console.error('Desk demo:', e);
+      console.error('Inbox demo:', e);
       send(500, 'application/json', JSON.stringify({ error: 'failed' }));
     }
   });
@@ -522,12 +602,15 @@ export async function serveStandIn(desk, { port = 0 } = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const arg = (n) => (process.argv.includes(n) ? process.argv[process.argv.indexOf(n) + 1] : null);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-desk-demo-'));
+  // Hoprig's folders are the demo's own: nothing of this computer is read or written.
+  process.env.HOPRIG_CONFIG_DIR = path.join(dir, 'config');
+  process.env.HOPRIG_STATE_DIR = path.join(dir, 'state');
   const store = openStore(path.join(dir, 'desk.sqlite'));
   const { shop } = seedDemo(store);
   const people = [{ id: 'ravi', name: 'Ravi', linked: true }, { id: 'neha', name: 'Neha', linked: false }];
   const member = process.argv.includes('--member');
   const desk = deskStandIn({
-    store, people, me: member ? { id: 'ravi', name: 'Ravi', role: 'member', available: true } : undefined,
+    store, people, outboxTick: 1000, me: member ? { id: 'ravi', name: 'Ravi', role: 'member', available: true } : undefined,
     // Link WhatsApp in the demo: a made-up QR string, then the pairing code when a phone number was given.
     onLink: async (number, phone) => setTimeout(() => desk.live.linking(phone ? { number, state: 'code', code: 'K7QD4M2X' } : { number, state: 'qr', qr: `2@demo${'-made-up'.repeat(20)},${crypto.randomBytes(32).toString('base64')},${crypto.randomBytes(32).toString('base64')}` }), 300),
   });
@@ -535,11 +618,13 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     store.view(SYSTEM).run("UPDATE number SET seen_by = 'team' WHERE id = ? AND id IN (SELECT id FROM seen)", shop);
     store.view(SYSTEM).run("INSERT INTO person (id, name, role, added_at) VALUES ('ravi', 'Ravi', 'member', ?)", Date.now());
   }
+  await seedMore(desk);
   const s = await serveStandIn(desk, { port: Number(arg('--port') || 0) });
   if (arg('--ready-file')) fs.writeFileSync(arg('--ready-file'), JSON.stringify({ url: s.url }));
-  console.log(`Desk with made-up chats: ${s.url}`);
+  console.log(`Inbox with made-up chats: ${s.url}`);
   const stop = async () => {
     await s.close();
+    desk.close();
     store.close();
     fs.rmSync(dir, { recursive: true, force: true });
     process.exit(0);

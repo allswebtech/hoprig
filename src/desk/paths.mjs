@@ -28,6 +28,8 @@ export const storeFile = () => path.join(deskDataDir(), 'desk.sqlite');
 export const mediaDir = () => path.join(deskDataDir(), 'media');
 /** A composer's files until they are sent (routes.mjs upload); a sent one goes once the outbox copied it. */
 export const uploadsDir = () => path.join(mediaDir(), 'uploads');
+/** Written by the dashboard after a restore: Desk's next start marks what waited before anything can go (server.mjs). */
+export const restoredFile = () => path.join(deskDataDir(), 'restored');
 /** Where Desk writes the copy of its store that a backup asks for (localapi `POST /local/backup`); the dashboard takes it away. */
 export const backupCopyDir = () => path.join(deskDataDir(), 'backup');
 
@@ -40,14 +42,17 @@ export const linksDir = () => path.join(deskKeyDir(), 'links');
 /** The API numbers: one `<number>.env` file each (WHATSAPP_TOKEN, WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN). In a backup only inside the seal. */
 export const apiKeysDir = () => path.join(deskKeyDir(), 'api');
 
+/** The keys of every other channel's accounts (channels/), one folder per account. In a backup only inside the seal; never in a move. */
+export const accountsDir = () => path.join(deskKeyDir(), 'accounts');
 /** Desk's id of a number in the store: `n_` and letters, digits, `_` or `-` (also a file name, so nothing else). */
 export const NUMBER_ID = /^n_[A-Za-z0-9_-]{4,40}$/;
 const numberId = (id) => {
-  if (typeof id !== 'string' || !NUMBER_ID.test(id)) throw new Error('not a Desk number id');
+  if (typeof id !== 'string' || !NUMBER_ID.test(id)) throw new Error('not an Inbox number id');
   return id;
 };
 /** The folder of one QR link (`useSqliteAuthState` keeps its file `auth.sqlite` there; `lock` is the one-socket lock). */
 export const linkDir = (id) => path.join(linksDir(), numberId(id));
+export const accountDir = (id) => path.join(accountsDir(), numberId(id));
 export const linkAuthFile = (id) => path.join(linkDir(id), 'auth.sqlite');
 export const linkLockFile = (id) => path.join(linkDir(id), 'lock');
 /** The key file of one API number. */

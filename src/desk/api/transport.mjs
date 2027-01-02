@@ -35,7 +35,7 @@ import path from 'node:path';
 import { callDashboard, readLocalKey } from '../localapi.mjs';
 import { hookQueueDir, mediaDir } from '../paths.mjs';
 import { SYSTEM } from '../store.mjs';
-import { checkEvent, checkOut, checkSendChat, SendError } from '../transport.mjs';
+import { checkEvent, checkOut, checkSendChat, SendError, unsureSend } from '../transport.mjs';
 import { CODES, GraphError, graphClient } from './graph.mjs';
 import { sameText, signatureOk } from './hook.mjs';
 import { readApiKeys } from './keys.mjs';
@@ -91,6 +91,17 @@ const byMetaId = new Map();
 export const runningHook = (number) => running.get(number)?.hook() ?? null;
 /** When number `number`'s callback address was last proven (ms), or null. */
 export const proven = (number) => provenAt.get(number) ?? null;
+
+/**
+ * May the failed send call have delivered the message? No when it never left this computer, or when Meta answered with a
+ * refusal; yes for a lost, broken or unreadable answer and for Meta's own faults (Graph has no idempotency key).
+ */
+function mayHaveGone(e) {
+  if (!(e instanceof GraphError)) return true;
+  if (e.left === false || e.status === 429 || CODES.pace.has(e.code)) return false;
+  if (e.status === 0) return e.code === null;
+  return e.status >= 500 || e.status < 300 || CODES.later.has(e.code);
+}
 
 /**
  * A transport for Desk number `number`. For the tests and Desk's server: `keys` (else the key file), `base` and
@@ -245,7 +256,7 @@ export function apiTransport({ number, keys = null, base, fetch, now = Date.now,
     } catch {
       realRoot = root;
     }
-    if (!want.startsWith(root) || !real.startsWith(realRoot)) throw new SendError('rejected', 'a file is sent only from Desk media folder');
+    if (!want.startsWith(root) || !real.startsWith(realRoot)) throw new SendError('rejected', 'a file is sent only from Inbox media folder');
     const type = media.type.toLowerCase().split(';')[0].trim();
     const how = MEDIA_OUT.find((x) => x.types.includes(type)) || DOCUMENT;
     if (caption && !how.caption) throw new SendError('rejected', `${how.kind} takes no caption on WhatsApp`);
@@ -285,9 +296,14 @@ export function apiTransport({ number, keys = null, base, fetch, now = Date.now,
       if (m.body.length > TEXT_MAX) throw new SendError('too-big', 'longer than 4,096 characters');
       what = { type: 'text', text: { preview_url: false, body: m.body } };
     }
-    const r = await graph.post(`/${k.phoneNumberId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', ...to, ...what, ...(m.replyTo && !m.template ? { context: { message_id: m.replyTo } } : {}) });
+    let r;
+    try {
+      r = await graph.post(`/${k.phoneNumberId}/messages`, { messaging_product: 'whatsapp', recipient_type: 'individual', ...to, ...what, ...(m.replyTo && !m.template ? { context: { message_id: m.replyTo } } : {}) });
+    } catch (e) {
+      throw mayHaveGone(e) ? unsureSend() : e;
+    }
     const externalId = r?.messages?.[0]?.id;
-    if (typeof externalId !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(externalId)) throw new SendError('network', 'Meta gave no message id');
+    if (typeof externalId !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(externalId)) throw unsureSend('Meta gave no message id: look before sending it again');
     sentKeys.set(m.key, externalId);
     sentThread.set(externalId, c.thread);
     return { externalId };
@@ -405,7 +421,7 @@ export function apiTransport({ number, keys = null, base, fetch, now = Date.now,
         c = checkSendChat(chat);
         m = checkOut(message);
       } catch {
-        throw new SendError('rejected', 'not a message Desk can send');
+        throw new SendError('rejected', 'not a message Inbox can send');
       }
       if (st.state !== 'open' || !graph) throw new SendError('not-linked');
       if (c.kind !== 'direct') throw new SendError('rejected', 'the WhatsApp API reaches no ordinary group');

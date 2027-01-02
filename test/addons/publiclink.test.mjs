@@ -88,10 +88,10 @@ test('the release file per OS and processor, and how it is installed', () => {
   assert.equal(P.releaseAsset('win32', 'arm64'), 'cloudflared-windows-amd64.exe');
   assert.equal(P.releaseAsset('freebsd', 'x64'), null);
   assert.deepEqual(P.installPlan({ platform: 'darwin', arch: 'arm64', hasBrew: true }), { kind: 'brew', argv: ['brew', 'install', 'cloudflared'] });
-  assert.deepEqual(P.installPlan({ platform: 'darwin', arch: 'arm64', hasBrew: false, into: '/x', version: '2026.11.2' }),
-    { kind: 'download', url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-darwin-arm64.tgz', file: path.join('/x', 'cloudflared'), tgz: true, sha256: 'f6d58eeec91ad1ec5fd1f7e4a587303772929b2625be5d24068033851c36ff55' });
-  assert.deepEqual(P.installPlan({ platform: 'linux', arch: 'x64', into: '/x', version: '2026.11.2' }),
-    { kind: 'download', url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.11.2/cloudflared-linux-amd64', file: path.join('/x', 'cloudflared'), tgz: false, sha256: '56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf' });
+  assert.deepEqual(P.installPlan({ platform: 'darwin', arch: 'arm64', hasBrew: false, into: '/x', version: '2026.12.2' }),
+    { kind: 'download', url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-darwin-arm64.tgz', file: path.join('/x', 'cloudflared'), tgz: true, sha256: '9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3' });
+  assert.deepEqual(P.installPlan({ platform: 'linux', arch: 'x64', into: '/x', version: '2026.12.2' }),
+    { kind: 'download', url: 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-amd64', file: path.join('/x', 'cloudflared'), tgz: false, sha256: '758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2' });
   assert.equal(P.installPlan({ platform: 'win32', arch: 'x64', into: 'C:\\x' }).file.endsWith('cloudflared.exe'), true);
   assert.equal(P.installPlan({ platform: 'aix', arch: 'ppc64' }).kind, 'none');
   assert.deepEqual(P.tunnelArgv('/b/cloudflared', 7433), ['/b/cloudflared', 'tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:7433']);

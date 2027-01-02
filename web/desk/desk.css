@@ -93,7 +93,7 @@ textarea.field { resize: vertical; line-height: 1.45; }
 .panes { flex: 1; min-height: 0; display: flex; }
 .list-pane, .chat-pane, .page-pane { min-width: 0; min-height: 0; display: none; flex-direction: column; background: var(--surface); flex: 1; }
 .desk[data-screen='inbox'] .list-pane, .desk[data-screen='chat'] .chat-pane { display: flex; }
-.desk[data-screen='rules'] .page-pane, .desk[data-screen='settings'] .page-pane { display: flex; background: var(--bg); overflow-y: auto; }
+.desk[data-screen='rules'] .page-pane, .desk[data-screen='settings'] .page-pane, .desk[data-screen='page'] .page-pane { display: flex; background: var(--bg); overflow-y: auto; }
 .top { display: flex; align-items: center; gap: var(--sp-4); min-height: 56px; padding: 0 var(--sp-4) 0 var(--sp-8); padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--border); background: var(--surface); flex: none; position: sticky; top: 0; z-index: 2; }
 .top .back { margin-left: calc(-1 * var(--sp-4)); }
 .top-title { flex: 1; margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; }
@@ -142,7 +142,7 @@ textarea.field { resize: vertical; line-height: 1.45; }
 .msg-by { font-size: var(--fs-xs); font-weight: 700; color: var(--accent-soft-text); margin-bottom: var(--sp-1); }
 .msg-text { white-space: pre-wrap; font-size: var(--fs-lg); line-height: 1.45; }
 .msg-meta { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-3); margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-2xs); }
-.msg-status.st-failed { color: var(--danger); font-weight: 700; }
+.msg-status.st-failed, .msg-status.st-unsure { color: var(--danger); font-weight: 700; }
 .msg-link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; text-align: left; overflow-wrap: anywhere; }
 .msg-media { display: block; max-width: 100%; max-height: 320px; border-radius: var(--r-sm); margin-bottom: var(--sp-2); }
 .file { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-5); border-radius: var(--r-sm); background: var(--surface-3); border: 0; cursor: pointer; min-height: var(--tap); margin-bottom: var(--sp-2); }
@@ -235,3 +235,67 @@ textarea.compose-text { flex: 1; resize: none; overflow-y: hidden; max-height: 1
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ---------- lane A: Inbox tools ---------- */
+.org-views { display: flex; gap: var(--sp-3); overflow-x: auto; padding: var(--sp-1) var(--sp-6) var(--sp-4); flex: none; scrollbar-width: thin; border-bottom: 1px solid var(--border); }
+/* With a mouse a sideways row is hard to reach: on a wide screen it wraps. */
+@media (min-width: 900px) { .org-views { flex-wrap: wrap; } }
+.org-chip { flex: none; min-height: 30px; padding: 0 var(--sp-6); font-size: var(--fs-xs); }
+.org-chip[aria-pressed='true'] { background: var(--accent-soft); color: var(--accent-soft-text); border-color: transparent; }
+.org-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.org-flag { flex: none; font-size: var(--fs-xs); }
+.org-star { color: var(--warn); }
+.tag.org-label { background: var(--accent-soft); color: var(--accent-soft-text); max-width: 11ch; overflow: hidden; text-overflow: ellipsis; display: inline-block; }
+.org-marks { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.org-later { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-4); margin-top: var(--sp-2); font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
+.msg:has(.org-later) .msg-status { display: none; }
+.menu-item.org-reply { display: grid; gap: 0; align-content: center; padding: var(--sp-4) var(--sp-2); }
+.org-reply .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.org-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
+.org-head h2 { margin: 0; }
+@media (pointer: coarse) { .org-chip { min-height: 38px; } }
+/* A toast with Undo stays for seconds: above the composer, not over it. */
+.desk[data-screen='chat'] .toast { bottom: calc(150px + env(safe-area-inset-bottom)); }
+
+/* Posts (lane G) */
+.segs { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.post-group { margin: var(--sp-4) 0 0; font-size: var(--fs-sm); font-weight: 700; color: var(--muted); }
+.post-card, .post-empty { display: grid; gap: var(--sp-6); padding: var(--sp-8); justify-items: start; }
+.post-card .post-part { display: grid; gap: var(--sp-4); width: 100%; }
+.post-head { display: flex; gap: var(--sp-4); flex-wrap: wrap; align-items: center; }
+.post-when { font-weight: 650; }
+.post-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-thumbs, .post-pick { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+.post-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--border); }
+.post-media { display: flex; align-items: flex-start; }
+.post-account { display: grid; gap: var(--sp-4); }
+.post-acts { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+.post-compose { grid-template-columns: minmax(0, 1fr); }
+.post-compose fieldset { min-width: 0; }
+.post-compose .copy-row { flex-wrap: wrap; }
+.post-compose .copy-row .field { flex: 1 1 200px; min-width: 0; }
+.post-count { font-size: var(--fs-xs); color: var(--muted); }
+.post-count.over { color: var(--danger-solid); font-weight: 700; }
+.post-month { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); }
+.post-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-2); }
+.post-dow { text-align: center; font-size: var(--fs-2xs); color: var(--muted); }
+.post-day { display: grid; justify-items: center; gap: var(--sp-2); min-height: 56px; padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--text); cursor: pointer; }
+.post-day.today { border-color: var(--accent); }
+.post-day[aria-pressed="true"] { background: var(--accent-soft); }
+.post-dot { min-width: 20px; border-radius: var(--r-xs); background: var(--accent); color: var(--accent-text); font-size: var(--fs-2xs); font-weight: 700; }
+.post-dot.bad { background: var(--danger-solid); color: var(--on-solid); }
+
+/* ---------- lane B: Assist ---------- */
+.as-card { border: 1px solid var(--border); border-radius: var(--r-modal); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-xs); max-height: 30vh; overflow-y: auto; }
+.as-card summary { display: flex; align-items: center; gap: var(--sp-4); cursor: pointer; font-weight: 600; min-height: 26px; }
+.as-line { margin: var(--sp-2) 0 0; overflow-wrap: anywhere; }
+.as-voice { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-step { margin-top: var(--sp-2); }
+.msg audio { max-width: 100%; }
+/* Email (lane D). The frame is white: a mail's text is written for a light page. */
+.mail-frame { width: 100%; height: 50vh; resize: vertical; border: 0; background: #fff; color-scheme: light; }
+.mail-item { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 0; }
+
+/* Growth tools (lane I): one number a line on the Overview. */
+.grow-line { display: flex; justify-content: space-between; gap: var(--sp-6); font-size: var(--fs); }
+.grow-line strong { text-align: right; }

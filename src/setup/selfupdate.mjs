@@ -38,6 +38,26 @@ export function installKind(root = appRoot()) {
 }
 
 /**
+ * Take out of an npm install at `root` what this computer never runs: the editor's unbuilt copies (only
+ * monaco-editor/min is served) and, off Windows, the terminal module's Windows builds. npm brings them back at every
+ * install, so this follows each one. A checkout or a copied folder is left as it is.
+ */
+export function trimInstall(root = appRoot(), platform = process.platform) {
+  if (installKind(root) !== 'npm') return;
+  const mods = path.join(root, 'node_modules');
+  const editor = path.join(mods, 'monaco-editor');
+  const unused = fs.existsSync(path.join(editor, 'min')) ? [path.join(editor, 'dev'), path.join(editor, 'esm')] : [];
+  if (platform !== 'win32') unused.push(...['win32-arm64', 'win32-x64'].map((a) => path.join(mods, 'node-pty', 'prebuilds', a)));
+  for (const dir of unused) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* another user's install: it only takes room */
+    }
+  }
+}
+
+/**
  * npm's global folder that holds `root` (…/lib/node_modules/hoprig; on Windows …\\node_modules\\hoprig), or null
  * when `root` is not laid out like one. The installer puts hoprig into ~/.local when npm's own global folder
  * belongs to the system; an update has to go to the same place, not to npm's default one.
@@ -189,6 +209,7 @@ export async function stageUpdate({ root = appRoot(), platform = process.platfor
     fs.rmSync(sp.prefix, { recursive: true, force: true });
     return { ok: true, to: current, same: true };
   }
+  trimInstall(sp.staged, platform);
   const b = beginStaged({ root, staged: sp.staged, version: current, to, state, platform });
   if (!b.ok) {
     fs.rmSync(sp.prefix, { recursive: true, force: true });

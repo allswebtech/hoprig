@@ -25,6 +25,7 @@ import { exitWatched } from '../exitwatch.mjs';
 import { repoInfo } from '../pcsetup/workspace.mjs';
 import { demoOpenCode, seedCart } from './coding.mjs';
 import { demoDesktop } from './desktop.mjs';
+import { demoAddTool, demoLoadTool } from './tools.mjs';
 import { GATEWAY, HOPRIG, KITS, TOOLS, newer } from './versions.mjs';
 import { demoWork } from './work.mjs';
 
@@ -895,6 +896,7 @@ export async function main(args = [], hooks = {}) {
       watchTickMs: 1000,
       claudecode: { claudeInfo: async () => CLAUDE_INFO, claudeUpdate: async ({ onLine }) => { onLine('(demo) Claude Code would be updated here; nothing is installed in the demo'); return { ok: true, version: CLAUDE_INFO.installed, output: '' }; } },
       addons: { addons: [addon] },
+      tools: { install: demoAddTool, load: demoLoadTool }, // the Tools page downloads nothing here
       // The Operator's look checks the pretend gateway too: the real one's port on this computer is never asked.
       operator: { gateways: () => [addon] },
       // The automations' lines go to the demo's own log file: under the address they read as if something real ran.

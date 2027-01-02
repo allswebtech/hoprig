@@ -4,6 +4,7 @@
 import { oneLine } from './events.mjs';
 import { look, statOf } from './growth.mjs';
 import { EVENTS_MAX } from './timeline.mjs';
+import { todoEvents } from './engines/claude-content.mjs';
 import { readAllowed, readTurns, withAllowed, withTurns } from './turns.mjs';
 
 const STAMP_MS = 3000; // a conversation kept by a tool's server is looked at no more often than this
@@ -54,7 +55,7 @@ function loaded(chat, t, f, id) {
   chat.todosGen++;
   // The to-do list of the earlier part: read when a page (or a message) first looks at the session, not at the start
   // for every open one (most are never looked at before their next read).
-  chat.todosOwed = chat.partial && t.raw && chat.engine.todosBefore ? { id, raw: t.raw, gen: chat.todosGen } : null;
+  chat.todosOwed = chat.partial && t.raw && chat.engine.todosBefore ? { id, raw: todoEvents(t.raw), gen: chat.todosGen } : null;
   if (chat.looked) todosNow(chat);
   chat.tasks.load(t.tasks);
   const last = [...t.events].reverse().find((e) => e.kind === 'text' && !e.agent);

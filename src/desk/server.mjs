@@ -12,14 +12,18 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { markStop } from './inbound.mjs';
 import { callDashboard, answerLocal, takeLocal, TO_DESK } from './localapi.mjs';
 import { makeLive } from './live.mjs';
 import { makeOutbox } from './outbox.mjs';
-import { apiKeysDir, backupCopyDir, deskSocket, DESK_PORT, exportsDir, hookQueuesDir, linksDir, mediaDir, SOCKET_MAX, socketTooLong, uploadsDir } from './paths.mjs';
+import { CHANNEL_KINDS, channelOf } from './channels/registry.mjs';
+import { makeScheduler } from './poll.mjs';
+import { accountsDir, apiKeysDir, backupCopyDir, deskSocket, DESK_PORT, exportsDir, hookQueuesDir, linksDir, mediaDir, SOCKET_MAX, socketTooLong, uploadsDir, restoredFile } from './paths.mjs';
 import { installDir } from './deps.mjs';
 import { hostName } from '../paths.mjs';
 import { bodyOf, compileRoutes, DeskError, exportOf, HANDLERS, LAST_DIRECTION, linkQr, livePerson, matchRoute, MEDIA_MAX, queryOf, RAW, unlinkNumber } from './routes.mjs';
-import { RECORDS, ROUTES } from './routes.list.mjs';
+import { CORE, PAGES, RECORDS, ROUTES } from './routes.list.mjs';
+import { combine, loadFeatures } from './features/registry.mjs';
 import { cookieOf, slowDown } from './signin.mjs';
 import { checkShape } from './shape.mjs';
 import { memberViewer, ownerViewer, SYSTEM } from './store.mjs';
@@ -87,9 +91,20 @@ export function clientAddr(req) {
  */
 export async function startDesk({
   store, signin, key, port = DESK_PORT, host = '127.0.0.1', socket = deskSocket(), parts = {}, web = path.join(installDir(), 'web', 'desk'),
-  now = Date.now, log = () => {}, outboxTick, autoStart = true,
+  now = Date.now, log = () => {}, outboxTick, autoStart = true, features: given,
 }) {
-  if (socket && socketTooLong(socket)) throw new Error(`Desk cannot listen on its local socket: its path is longer than ${SOCKET_MAX} bytes. Give Hoprig a shorter state folder (HOPRIG_STATE_DIR).`);
+  // The features (features/registry.mjs); `features` stands in for them in tests, with their routes in the objects.
+  const features = given ?? await loadFeatures();
+  const listed = given ? combine(CORE, given) : { ROUTES, RECORDS, PAGES };
+  const handlers = { ...HANDLERS };
+  for (const f of features) {
+    for (const [name, fn] of Object.entries(f.HANDLERS ?? {})) {
+      if (Object.hasOwn(handlers, name)) throw new Error(`Inbox: ${f.name} handles ${name} again`);
+      handlers[name] = fn;
+    }
+  }
+  for (const r of listed.ROUTES) if (!handlers[r.name]) throw new Error(`Inbox: no handler for the route ${r.name}`);
+  if (socket && socketTooLong(socket)) throw new Error(`Inbox cannot listen on its local socket: its path is longer than ${SOCKET_MAX} bytes. Give Hoprig a shorter state folder (HOPRIG_STATE_DIR).`);
   const sys = store.view(SYSTEM);
   sys.run("INSERT OR IGNORE INTO person (id, name, role, available, tell, added_at) VALUES ('owner', '', 'owner', 1, 0, ?)", now());
 
@@ -102,6 +117,7 @@ export async function startDesk({
       log('desk live: a change was not told');
     }
   };
+  const scheduler = makeScheduler({ now, log });
   const outbox = makeOutbox({ store, transports, now, log, changed: (chat, number) => changed({ kind: 'message', id: chat }, number), ...(outboxTick === undefined ? {} : { tick: outboxTick }) });
   const dashboard = parts.dashboard || ((route, body) => callDashboard(route, body, { key }));
   let addr = null;
@@ -170,7 +186,8 @@ export async function startDesk({
       case 'message':
         if (result.stored) changed({ kind: 'message', id: result.chatId }, number);
         // Media of a direct chat comes at once (at most 25 MB); a group's only on a tap.
-        if (result.stored && result.kind === 'direct' && ev.message.media) fetchMedia(result.messageId, number, JSON.stringify(ev.message.media)).catch(() => {});
+        // A feature's step after the event may wait for the file (`result.fetched`), and then reads it.
+        if (result.stored && result.kind === 'direct' && ev.message.media) result.fetched = fetchMedia(result.messageId, number, JSON.stringify(ev.message.media)).catch(() => {});
         break;
       case 'history':
         changed({ kind: 'inbox' }, number);
@@ -191,10 +208,15 @@ export async function startDesk({
         changed({ kind: 'number', id: number }, number);
       }
     }
-    if (typeof parts.onIngest === 'function') {
-      const step = (after.get(number) || Promise.resolve())
-        .then(() => parts.onIngest(result, ev))
-        .catch(() => log('desk: the step after an event failed'));
+    try {
+      markStop(store, result, now());
+    } catch {
+      log('desk: a STOP could not be marked at once');
+    }
+    const steps = [parts.onIngest && (() => parts.onIngest(result, ev)), ...features.map((f) => f.onIngest && (() => f.onIngest(result, ev, desk)))].filter(Boolean);
+    if (steps.length) {
+      let step = after.get(number) || Promise.resolve();
+      for (const run of steps) step = step.then(run).catch(() => log('desk: the step after an event failed'));
       after.set(number, step);
       step.then(() => after.get(number) === step && after.delete(number));
     }
@@ -203,8 +225,13 @@ export async function startDesk({
 
   const attach = async (number, kind) => {
     if (typeof parts.makeTransport !== 'function') throw new DeskError(503, 'not-ready');
-    const t = await parts.makeTransport({ number, kind, allowTemporary: allowsTemporary });
-    const missing = missingParts(t);
+    const poll = Object.freeze({
+      every: (run, opts) => scheduler.every(number, run, opts),
+      kick: () => scheduler.kick(number),
+      stop: () => scheduler.remove(number),
+    });
+    const t = await parts.makeTransport({ number, kind, allowTemporary: allowsTemporary, poll });
+    const missing = missingParts(t, channelOf(kind)?.methods);
     if (missing.length || t.kind !== kind || t.number !== number) throw new Error(`a transport of ${kind} lacks ${missing.join(', ') || 'its number'}`);
     transports.set(number, t);
     await t.start(onEvent(number));
@@ -213,6 +240,7 @@ export async function startDesk({
   const detach = async (number) => {
     const t = transports.get(number);
     transports.delete(number);
+    scheduler.remove(number);
     if (t) {
       try {
         await t.stop();
@@ -226,7 +254,7 @@ export async function startDesk({
   const wipe = async ({ keepDevice = null } = {}) => {
     for (const [id, t] of [...transports]) {
       // As Unlink does: WhatsApp logs each QR link out, so no phone keeps a dead linked device.
-      if (t.kind === 'qr' && typeof t.logout === 'function') {
+      if (typeof t.logout === 'function') {
         try {
           await t.logout();
         } catch {
@@ -235,14 +263,16 @@ export async function startDesk({
       }
       await detach(id);
     }
+    for (const f of features) await f.wipe?.(desk);
     store.tx(() => {
       sys.run('DELETE FROM card WHERE chat_id IS NULL OR chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen))');
       sys.run('DELETE FROM number WHERE id IN (SELECT id FROM seen)');
       sys.run('DELETE FROM contact WHERE id NOT IN (SELECT contact_id FROM chat WHERE contact_id IS NOT NULL AND number_id IN (SELECT id FROM seen))');
-      for (const t of ['rule', 'setting', 'event']) sys.run(`DELETE FROM ${t}`);
+      for (const t of ['rule', 'setting', 'event', 'segment', 'post', 'post_media', 'label', 'saved_reply']) sys.run(`DELETE FROM ${t}`);
       sys.run("DELETE FROM person WHERE id <> 'owner'");
     });
-    for (const d of [mediaDir(), backupCopyDir(), exportsDir(), hookQueuesDir(), linksDir(), apiKeysDir()]) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of [mediaDir(), backupCopyDir(), exportsDir(), hookQueuesDir(), linksDir(), apiKeysDir(), accountsDir()]) fs.rmSync(d, { recursive: true, force: true });
+    store.dropOldCopies();
     signin.endAll({ keep: keepDevice });
     addr = null;
   };
@@ -264,6 +294,8 @@ export async function startDesk({
           return null;
         }
       }));
+      // A mail's draft keeps its file.
+      for (const d of sys.all("SELECT data FROM mail_draft WHERE number_id IN (SELECT id FROM seen)")) held.add(JSON.parse(d.data || '{}').file);
     } catch {
       log('desk: the uploads were not cleaned (the store could not be read)');
       return 0;
@@ -293,8 +325,21 @@ export async function startDesk({
     return gone;
   };
 
+  /** A new account of a channel, as a feature's own route adds it (after its keys are kept): stored, audited, started. → its id */
+  const addAccount = async ({ kind, label, actor = 'owner', prepare = null }) => {
+    const id = store.addNumber({ kind, label, at: now() });
+    store.audit({ kind: 'number-add', actor, number: id, detail: { kind } });
+    await prepare?.(id);
+    // One that only publishes has no link to open: it is ready as it is.
+    if (channelOf(kind).module) await attach(id, kind);
+    else sys.run("UPDATE number SET state = 'open' WHERE id = ? AND id IN (SELECT id FROM seen)", id);
+    changed({ kind: 'number', id }, id);
+    return id;
+  };
+
   const desk = {
-    store, signin, live, outbox, transports, parts, now, log, web, address, dashboard, clientAddr, attach, detach, changed, fetchMedia, wipe, cleanUploads,
+    features, pages: listed.PAGES, addAccount,
+    store, signin, live, outbox, scheduler, transports, parts, now, log, web, address, dashboard, clientAddr, attach, detach, changed, fetchMedia, wipe, cleanUploads,
     allowsTemporary, knownAddress: () => (addr ? addr.value : null),
     slow: slowDown({ now }),
     computer: typeof parts.computer === 'function' ? parts.computer : hostName,
@@ -309,7 +354,22 @@ export async function startDesk({
     return { me, device: d.id, viewer: me.role === 'owner' ? ownerViewer('owner') : memberViewer(me.id) };
   };
 
-  const compiled = compileRoutes(ROUTES);
+  /** The store came back from a backup: nothing that waited to be sent goes by itself. */
+  const afterRestore = async () => {
+    // The backup is older than now: what waited to go then may have gone since. Nothing of it is sent by itself.
+    for (const f of features) await f.restored?.(desk);
+    sys.run("UPDATE outbox SET state = 'failed', error = 'restored' WHERE state IN ('queued', 'sending') AND number_id IN (SELECT id FROM seen)");
+    // Every account whose keys a backup does not carry links again.
+    const kinds = JSON.stringify(CHANNEL_KINDS.filter((k) => channelOf(k).relinkAfterRestore && channelOf(k).module));
+    const r = sys.run("UPDATE number SET state = 'relink', state_at = ? WHERE kind IN (SELECT value FROM json_each(?)) AND removed_at IS NULL AND id IN (SELECT id FROM seen)", now(), kinds);
+    changed({ kind: 'number' }, null);
+    fs.rmSync(restoredFile(), { force: true });
+    return { relink: Number(r.changes) };
+  };
+  // Before the features, the outbox's timer or an account starts: any of them would send what the backup still held.
+  if (fs.existsSync(restoredFile())) await afterRestore();
+
+  const compiled = compileRoutes(listed.ROUTES);
   const onRequest = async (req, res) => {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     const raw = String(req.url || '');
@@ -334,13 +394,13 @@ export async function startDesk({
         if (route.body !== null && !JSON_TYPE.test(String(req.headers['content-type'] || ''))) throw new DeskError(415, 'json');
       }
       const query = queryOf(route, search);
-      const body = await bodyOf(route, req, RECORDS);
+      const body = await bodyOf(route, req, listed.RECORDS);
       const ctx = { route, params, query, body, req, res, desk, me: who?.me ?? null, viewer: who?.viewer ?? null, device: who?.device ?? null, view: who ? store.view(who.viewer) : null };
-      const answer = await HANDLERS[route.name](ctx);
+      const answer = await handlers[route.name](ctx);
       if (answer === RAW) return;
       let out;
       try {
-        out = checkShape(route.answer, answer, 'answer', RECORDS);
+        out = checkShape(route.answer, answer, 'answer', listed.RECORDS);
       } catch {
         log(`desk: the answer of ${route.name} was out of shape`);
         return sendJson(res, 500, { error: 'answer' });
@@ -381,8 +441,12 @@ export async function startDesk({
   const LOCAL = {
     'GET /local/status': () => {
       const numbers = sys.all('SELECT id, kind, label, state, phone FROM number WHERE id IN (SELECT id FROM seen) AND removed_at IS NULL ORDER BY created_at');
+      // As the Waiting list itself: what a feature leaves out there (done, snoozed) is not counted here.
+      const more = features.map((f) => f.inbox?.({ show: 'waiting', view: null, viewer: SYSTEM, at: now() })).filter(Boolean);
       const waiting = Number(sys.get(
-        `SELECT count(*) AS c FROM chat JOIN contact ON contact.id = chat.contact_id WHERE chat.kind = 'direct' AND chat.hidden = 0 AND contact.opted_out = 0 AND ${LAST_DIRECTION} = 'in' AND chat.number_id IN (SELECT id FROM seen)`,
+        `SELECT count(*) AS c FROM chat JOIN contact ON contact.id = chat.contact_id WHERE chat.kind = 'direct' AND chat.hidden = 0 AND contact.opted_out = 0 AND ${LAST_DIRECTION} = 'in' AND chat.number_id IN (SELECT id FROM seen)
+         ${more.map((m) => `AND (${m.sql})`).join(' ')}`,
+        ...more.flatMap((m) => m.params),
       ).c);
       const drafts = Number(sys.get("SELECT count(*) AS c FROM rule WHERE state = 'draft' AND deleted_at IS NULL").c);
       const proposals = Number(sys.get("SELECT count(*) AS c FROM card WHERE kind = 'proposal' AND state = 'pending' AND (chat_id IS NULL OR chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen)))").c);
@@ -396,7 +460,15 @@ export async function startDesk({
           /* unknown */
         }
       }
-      return { schema: store.version, numbers: numbers.map((n) => ({ id: n.id, kind: n.kind, label: n.label, state: n.state, phone: n.phone })), waiting, rulesToApprove: drafts + proposals, tokenEnds };
+      // Posts, counts only: those that did not go, drafts a feed made that wait for his yes, and those that wait for their time.
+      const count = (sql, ...p) => Number(sys.get(sql, ...p).c);
+      const target = (states) => `EXISTS (SELECT 1 FROM post_target t WHERE t.post_id = post.id AND t.state IN (${states}) AND t.number_id IN (SELECT id FROM seen))`;
+      const posts = {
+        failed: count(`SELECT count(*) AS c FROM post WHERE state = 'approved' AND ${target("'failed', 'missed'")}`),
+        drafts: count("SELECT count(*) AS c FROM post WHERE state = 'draft' AND json_extract(data, '$.source') IS NOT NULL AND EXISTS (SELECT 1 FROM seen)"),
+        scheduled: count(`SELECT count(*) AS c FROM post WHERE state = 'approved' AND due_at > ? AND ${target("'waiting'")}`, now()),
+      };
+      return { posts, schema: store.version, numbers: numbers.map((n) => ({ id: n.id, kind: n.kind, label: n.label, state: n.state, phone: n.phone })), waiting, rulesToApprove: drafts + proposals, tokenEnds };
     },
     'POST /local/ticket': () => signin.ticket(),
     'POST /local/backup': async () => {
@@ -404,11 +476,7 @@ export async function startDesk({
       await store.backup(file);
       return { file, bytes: fs.statSync(file).size };
     },
-    'POST /local/restored': () => {
-      const r = sys.run("UPDATE number SET state = 'relink', state_at = ? WHERE kind = 'qr' AND removed_at IS NULL AND id IN (SELECT id FROM seen)", now());
-      changed({ kind: 'number' }, null);
-      return { relink: Number(r.changes) };
-    },
+    'POST /local/restored': () => afterRestore(),
     // `hoprig desk link`: a new QR number (its pairing code with `phone`), then the same number asked again until open.
     'POST /local/link': async (body) => {
       let id = body.number ?? null;
@@ -502,9 +570,12 @@ export async function startDesk({
     }
   }
 
+  for (const f of features) await f.start?.(desk);
+
   if (autoStart && typeof parts.makeTransport === 'function') {
     for (const n of sys.all('SELECT id, kind FROM number WHERE id IN (SELECT id FROM seen) AND removed_at IS NULL')) {
-      attach(n.id, n.kind).catch(() => log(`desk: a ${n.kind} number did not start`));
+      // A channel that only publishes has no transport; a kind this build does not know stays off.
+      if (channelOf(n.kind)?.module) attach(n.id, n.kind).catch(() => log(`desk: a ${n.kind} number did not start`));
     }
   }
 
@@ -521,6 +592,8 @@ export async function startDesk({
     async close() {
       clearInterval(cleaner);
       outbox.stop();
+      scheduler.stop();
+      for (const f of features) await f.stop?.();
       live.close();
       for (const id of [...transports.keys()]) await detach(id);
       await Promise.all([server, local].filter(Boolean).map((s) => new Promise((r) => {

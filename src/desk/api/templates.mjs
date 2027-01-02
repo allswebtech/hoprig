@@ -70,7 +70,7 @@ export async function approvedTemplates(graph, businessId) {
  */
 export function sendPart(t, params) {
   const f = fillable(t);
-  if (!f) throw new Error('Desk cannot fill this template');
+  if (!f) throw new Error('Inbox cannot fill this template');
   const need = f.header.length + f.body.length;
   if (!Array.isArray(params) || params.length !== need) throw new Error(`this template takes ${need} values`);
   if (params.some((p) => typeof p !== 'string' || !p.trim().length)) throw new Error('a value of the template is empty');

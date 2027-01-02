@@ -1,0 +1,11 @@
+/* Styles of the Tools page only; every class is prefixed tl-. Rows, buttons and fields are style.css's. */
+.tl-row { align-items: center; flex-wrap: wrap; }
+.tl-row .row-main { flex: 1 1 220px; }
+.tl-row .row-title, .tl-row .row-sub { white-space: normal; overflow-wrap: anywhere; }
+.tl-acts { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; margin-left: auto; }
+@media (pointer: coarse) { .tl-acts .btn { min-height: 44px; } }
+.tl-said { margin-top: var(--sp-6); }
+.tl-opts, .tl-result { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
+.tl-opts .field { width: auto; flex: 1 1 180px; max-width: 320px; }
+.tl-result audio { flex: 1 1 260px; min-width: 0; }
+.tl-drop { display: grid; gap: var(--sp-4); }

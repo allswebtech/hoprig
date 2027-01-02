@@ -24,7 +24,10 @@ const CENSUS = { sources: SOURCES, routes: [...lists.routes, ...lists.reads] };
 const doc = A.loadActs();
 
 /** The paths whose door class (before the acts file) was a never class, and no row of that class has now. */
-const weaker = (rows) => BASE.classes.filter(([, cls]) => cls in A.NEVER_CLASSES).flatMap(([p, cls]) => {
+// Said by name: the gateway's combos were under its sign-ins; a combo holds no key, and since 2 Jan 2027 the owner has it
+// made or removed from a chat or Tia, on one card.
+const COMBOS = /^\/api\/gatewayhost\/[a-z-]+\/combos(\/|$)/;
+const weaker = (rows) => BASE.classes.filter(([p, cls]) => cls in A.NEVER_CLASSES && !COMBOS.test(p)).flatMap(([p, cls]) => {
   const here = rows.filter((r) => r.kind === 'route' && A.sourcePattern(r.source).test(p));
   return here.length && !here.some((r) => r.facts.never === cls) ? [`${here.map((r) => r.source).join(', ')}: the door said ${cls} for ${p}, no row says it`] : [];
 });

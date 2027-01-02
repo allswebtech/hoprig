@@ -45,7 +45,7 @@ await must('the permission model is on', () => {
   return 'fs.read outside: no; fs.write <state>/desk: yes';
 });
 let baileys;
-await must('Baileys 7.2.4 loads from <tools>/desk', async () => {
+await must('Baileys 7.4.0 loads from <tools>/desk', async () => {
   baileys = await D.importDep('baileys', tools);
   const make = baileys.default || baileys.makeWASocket;
   if (typeof make !== 'function' || typeof baileys.useSqliteAuthState !== 'function' || typeof baileys.Browsers?.macOS !== 'function') throw new Error('missing exports');
@@ -80,7 +80,7 @@ await must('Baileys\' useSqliteAuthState on node:sqlite in <config>/desk (keys m
 await must('the sign-ins file in <config>/desk', () => {
   const si = S.openSignins(P.signinFile());
   si.close();
-  return 'schema 1';
+  return 'schema 2';
 });
 await mustNot('node:sqlite refuses a file outside the Desk folders', () => {
   const s = S.openStore(path.join(outside, 'x.sqlite'));

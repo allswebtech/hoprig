@@ -10,8 +10,8 @@ import { comp, computer, tool } from './toolkit.mjs';
 // web/app.js PAGE_ADDRESSES is held to the same list by a test). Pages that belong to one computer open for that computer
 // ("#/m/<computer>/…") when a computer is given.
 export const SCREENS = [...loadActs().screens];
-const PER_COMPUTER = /^(computer|workspace|code|new-project|get-project|skills|providers|desktop)(\/|$)/;
-const linkOf = (screen, computer) => (computer && computer !== LOCAL && PER_COMPUTER.test(screen) ? `#/m/${computer}/${screen}` : `#/${screen}`);
+const PER_COMPUTER = /^(computer|workspace|code|new-project|get-project|skills|providers|desktop|tools)(\/|$)/;
+export const linkOf = (screen, computer) => (computer && computer !== LOCAL && PER_COMPUTER.test(screen) ? `#/m/${computer}/${screen}` : `#/${screen}`);
 
 // What she says when an act is the owner's own (design 2.10): one sentence per class of NEVER, with the page, the item and
 // the one press filled in by code. The model repeats it; it never says "I cannot".

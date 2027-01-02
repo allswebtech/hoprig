@@ -101,7 +101,7 @@ test('api transport: inside the window the approved text goes out byte for byte,
   const sent = g.sends().slice(before);
   assert.equal(sent.length, 1);
   assert.deepEqual(sent[0].body, { messaging_product: 'whatsapp', recipient_type: 'individual', to: who.phone, type: 'text', text: { preview_url: false, body: approved }, context: { message_id: 'wamid.W1' } });
-  assert.equal(sent[0].path, `/v25.0/${F.PHONE_NUMBER_ID}/messages`);
+  assert.equal(sent[0].path, `/v27.0/${F.PHONE_NUMBER_ID}/messages`);
   await t.stop();
 });
 
@@ -156,7 +156,7 @@ test('api transport: Meta refusals become the contract errors; 190 ends the numb
   const who = F.customer(6);
   await t.receive(F.inbound('text', { who, id: 'wamid.E1' }));
   const to = { thread: who.userId, kind: 'direct' };
-  for (const [fail, code, retry] of [[{ status: 400, code: 131047, message: 'Re-engagement message' }, 'window-closed', false], [{ status: 429, code: 130429, message: 'Rate limit hit' }, 'pace', true], [{ status: 500, code: 131000, message: 'Something went wrong' }, 'network', true], [{ status: 400, code: 131026, message: 'Message undeliverable' }, 'rejected', false]]) {
+  for (const [fail, code, retry] of [[{ status: 400, code: 131047, message: 'Re-engagement message' }, 'window-closed', false], [{ status: 429, code: 130429, message: 'Rate limit hit' }, 'pace', true], [{ status: 500, code: 131000, message: 'Something went wrong' }, 'network', false], [{ status: 400, code: 131026, message: 'Message undeliverable' }, 'rejected', false]]) {
     g.failNext(/\/messages$/, fail);
     await assert.rejects(t.send(to, { key: `o-${code}`, body: 'hi' }), (e) => e.code === code && e.retry === retry, code);
   }
@@ -167,7 +167,6 @@ test('api transport: Meta refusals become the contract errors; 190 ends the numb
   assert.equal(t.status().state, 'ended');
   assert.equal(sys.get('SELECT state FROM number WHERE id = ? AND id IN (SELECT id FROM seen)', number).state, 'token');
   await assert.rejects(t.send(to, { key: 'o-after', body: 'hi' }), (e) => e.code === 'not-linked');
-  // a failed send that Meta never got may go again with the same key
   await t.stop();
   const again = await started();
   await again.t.receive(F.inbound('text', { who, id: 'wamid.E2' }));
@@ -188,7 +187,7 @@ test('api transport: a start without keys, with a refused token or without Meta 
   assert.deepEqual(ev1.map((e) => [e.type, e.reason]), [['ended', 'token']]);
   assert.equal(t1.status().state, 'ended');
 
-  g.failNext(/GET \/v25\.0\/\d+$/, { status: 401, code: 190, message: 'Session has expired' });
+  g.failNext(/GET \/v27\.0\/\d+$/, { status: 401, code: 190, message: 'Session has expired' });
   const r = await started({ ingest: false });
   assert.deepEqual(r.events.map((e) => [e.type, e.reason]), [['ended', 'token']]);
   await r.t.stop();
@@ -319,7 +318,7 @@ test('api transport: proves its address every 6 hours, pushes once when it fails
   await t.stop();
 });
 
-test('api transport: the self-check proves the temporary address only while Desk says the owner allowed it there', async () => {
+test('api transport: the self-check proves the temporary address only while Inbox says the owner allowed it there', async () => {
   const timers = [];
   const proofs = [];
   const pushes = [];
@@ -342,7 +341,7 @@ test('api transport: the self-check proves the temporary address only while Desk
   await t.checked;
   assert.deepEqual(proofs, [], 'not allowed: nothing to prove, the address is not given to Meta');
   assert.deepEqual(pushes, [{ kind: 'link-ended' }]);
-  assert.deepEqual(asked, [temporary], 'Desk was asked about this very address');
+  assert.deepEqual(asked, [temporary], 'Inbox was asked about this very address');
   allowed = true;
   clock.now += 6 * H;
   await timers.at(-1).fn();
@@ -364,7 +363,7 @@ test('api transport: createTransport makes the api kind only; error 190 pushes t
 
 // ---- the join: what Desk's process gives the API way (cli.mjs makers[kind]({ number, kind, store })) ----
 
-test('join: createTransport with the store reads the window and the phone from it, so a restart of Desk changes nothing', async () => {
+test('join: createTransport with the store reads the window and the phone from it, so a restart of Inbox changes nothing', async () => {
   const { createTransport } = await import('../../../src/desk/api/transport.mjs');
   const who = F.customer(4);
   const first = await started({ clock: { now: T0 + H } });
@@ -413,4 +412,29 @@ test('join: a payload answered 200 and not stored stays in its queue file and is
   assert.deepEqual(fs.readdirSync(qdir), [], 'one older than Meta\'s 7 days of retries goes');
   await again.stop();
   await third.stop();
+});
+
+test('api transport: a send that may have gone out is never tried again by itself; one that never left is', async () => {
+  let fail = null;
+  const { t } = await started({
+    fetch: async (u, init) => {
+      if (!fail || init?.method !== 'POST' || !String(u).includes('/messages')) return fetch(u, init);
+      return fail();
+    },
+  });
+  const who = F.customer(7);
+  await t.receive(F.inbound('text', { who, id: 'wamid.U1' }));
+  const to = { thread: who.userId, kind: 'direct' };
+  for (const [key, how, retry] of [
+    ['u-timeout', () => { throw Object.assign(new Error('slow'), { name: 'TimeoutError' }); }, false],
+    ['u-cut', () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); }, false],
+    ['u-noid', () => new Response('{}', { status: 200 }), false],
+    ['u-nojson', () => new Response('<html>', { status: 200 }), false],
+    ['u-502', () => new Response('bad gateway', { status: 502 }), false],
+    ['u-offline', () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); }, true],
+  ]) {
+    fail = how;
+    await assert.rejects(t.send(to, { key, body: 'hi' }), (e) => e.code === 'network' && e.retry === retry, key);
+  }
+  await t.stop();
 });

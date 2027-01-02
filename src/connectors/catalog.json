@@ -11,12 +11,12 @@
    "scope": "project", "signals": ["remote:github.com"], "reviewed": "2026-12-04"
   },
   {
-   "id": "playwright", "name": "Playwright", "kind": "program", "command": "npx", "args": ["-y", "@playwright/mcp@0.0.86"],
-   "package": { "registry": "npm", "name": "@playwright/mcp", "version": "0.0.86" },
+   "id": "playwright", "name": "Playwright", "kind": "program", "command": "npx", "args": ["-y", "@playwright/mcp@0.0.88"],
+   "package": { "registry": "npm", "name": "@playwright/mcp", "version": "0.0.88" },
    "for": "Open your web app in a real browser, click through it and read what the page shows.",
    "source": "https://github.com/microsoft/playwright-mcp", "docs": "https://github.com/microsoft/playwright-mcp",
    "domains": ["github.com/microsoft"],
-   "needs": "none", "secrets": [], "scope": "project", "signals": ["npm:@playwright/test", "stack:web-ui"], "reviewed": "2026-12-04"
+   "needs": "none", "secrets": [], "scope": "project", "signals": ["npm:@playwright/test", "stack:web-ui"], "reviewed": "2027-01-02"
   },
   {
    "id": "context7", "name": "Context7", "kind": "address", "url": "https://mcp.context7.com/mcp",
@@ -42,13 +42,13 @@
    "signals": ["has:supabase/config.toml", "npm:@supabase/supabase-js", "pub:supabase_flutter"], "reviewed": "2026-12-04"
   },
   {
-   "id": "firebase", "name": "Firebase", "kind": "program", "command": "npx", "args": ["-y", "firebase-tools@15.38.1", "mcp"],
-   "package": { "registry": "npm", "name": "firebase-tools", "version": "15.38.1" },
+   "id": "firebase", "name": "Firebase", "kind": "program", "command": "npx", "args": ["-y", "firebase-tools@15.40.0", "mcp"],
+   "package": { "registry": "npm", "name": "firebase-tools", "version": "15.40.0" },
    "for": "Look at and manage your Firebase project: apps, rules, database, sign-in.",
    "requires": "The Firebase sign-in on this computer (firebase login).",
    "source": "https://github.com/firebase/firebase-tools", "docs": "https://firebase.google.com/docs/ai-assistance/mcp-server",
    "domains": ["firebase.google.com", "github.com/firebase"],
-   "needs": "none", "secrets": [], "scope": "project", "signals": ["has:firebase.json", "npm:firebase", "pub:firebase_core"], "reviewed": "2026-12-04"
+   "needs": "none", "secrets": [], "scope": "project", "signals": ["has:firebase.json", "npm:firebase", "pub:firebase_core"], "reviewed": "2027-01-02"
   },
   {
    "id": "dart", "name": "Dart and Flutter", "kind": "program", "command": "dart", "args": ["mcp-server"],

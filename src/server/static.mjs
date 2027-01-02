@@ -6,9 +6,13 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MIN_COMPRESS, compress, etagOf, hashOf, matches, pickEncoding } from './compress.mjs';
+import { WASM_WORKER_POLICY } from './security.mjs';
 
 const require = createRequire(import.meta.url);
 export const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web');
+
+// The workers that run WebAssembly: a worker follows the policy sent with its own script.
+const WASM_WORKERS = new Set([path.join(WEB_DIR, 'tools', 'stt-worker.js')]);
 
 // The package folder of an npm package, found through its main file.
 const pkgDir = (name, main) => {
@@ -81,6 +85,7 @@ const SRC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 export const FILE_MOUNTS = {
   '/src/preview/words.mjs': path.join(SRC_DIR, 'preview', 'words.mjs'),
   '/src/addons/gatewayrules.mjs': path.join(SRC_DIR, 'addons', 'gatewayrules.mjs'), // web/gatewaydefine.js
+  '/src/tools/stt/engine.mjs': path.join(SRC_DIR, 'tools', 'stt', 'engine.mjs'), // web/tools/stt-worker.js
 };
 
 export const TYPES = {
@@ -188,6 +193,7 @@ export async function sendFile(req, res, file, headOnly = false) {
     // a new URL. "private": they are sent only after the login, so a shared cache in front of the dashboard must not keep them.
     'Cache-Control': immutable(file) ? 'private, max-age=31536000, immutable' : 'no-cache',
     ...(text ? { Vary: 'Accept-Encoding' } : {}),
+    ...(WASM_WORKERS.has(file) ? { 'Content-Security-Policy': WASM_WORKER_POLICY } : {}),
   };
   const enc = text && !req.headers.range ? pickEncoding(req.headers['accept-encoding']) : null;
   if (matches(req.headers['if-none-match'], v.hash)) {

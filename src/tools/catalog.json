@@ -1,0 +1,71 @@
+{
+  "tools": [
+    {
+      "id": "read-aloud",
+      "title": "Read aloud",
+      "does": "Type or paste text and hear it in your browser's own voice.",
+      "page": "readaloud"
+    },
+    {
+      "id": "media",
+      "title": "Download and convert media",
+      "does": "Save video or audio from a web address, or make a file smaller or another format.",
+      "page": "media",
+      "module": "media/index.mjs",
+      "version": "2026.12.12",
+      "maxUploadMB": 500,
+      "needs": { "platforms": ["linux", "darwin", "win32"], "commands": ["ffmpeg", "ffprobe"] },
+      "files": [
+        { "name": "yt-dlp", "platform": "linux", "arch": "x64", "executable": true, "size": 41443808,
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+          "sha256": "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a",
+          "redirectHosts": ["release-assets.githubusercontent.com"] },
+        { "name": "yt-dlp", "platform": "linux", "arch": "arm64", "executable": true, "size": 40853744,
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux_aarch64",
+          "sha256": "13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a",
+          "redirectHosts": ["release-assets.githubusercontent.com"] },
+        { "name": "yt-dlp", "platform": "darwin", "executable": true, "size": 37929376,
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_macos",
+          "sha256": "1f5896e8d8f6a29c97ce1b9831923284cbe852d086a52b9d7286065e5bbed619",
+          "redirectHosts": ["release-assets.githubusercontent.com"] },
+        { "name": "yt-dlp.exe", "platform": "win32", "arch": "x64", "executable": true, "size": 23676803,
+          "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp.exe",
+          "sha256": "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6",
+          "redirectHosts": ["release-assets.githubusercontent.com"] }
+      ]
+    },
+    {
+      "id": "tts",
+      "title": "Text to speech",
+      "does": "Turn Hindi or English text into an audio file, made on this computer.",
+      "page": "tts",
+      "module": "tts/index.mjs",
+      "version": "1",
+      "setup": true,
+      "needs": { "platforms": ["linux", "darwin", "win32"], "arch": ["x64", "arm64"], "memoryMB": 2000 },
+      "files": [
+        { "name": "kokoro.tar.bz2", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", "sha256": "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7", "size": 132371493, "arch": "x64",
+          "redirectHosts": ["release-assets.githubusercontent.com"], "unpack": { "kind": "tar", "top": "kokoro-int8-multi-lang-v1_0", "most": 200000000 } },
+        { "name": "kokoro.tar.bz2", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", "sha256": "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7", "size": 132371493, "platform": "linux", "arch": "arm64",
+          "redirectHosts": ["release-assets.githubusercontent.com"], "unpack": { "kind": "tar", "top": "kokoro-int8-multi-lang-v1_0", "most": 200000000 } },
+        { "name": "kokoro.tar.bz2", "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-multi-lang-v1_0.tar.bz2", "sha256": "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7", "size": 132371493, "platform": "darwin", "arch": "arm64",
+          "redirectHosts": ["release-assets.githubusercontent.com"], "unpack": { "kind": "tar", "top": "kokoro-int8-multi-lang-v1_0", "most": 200000000 } }
+      ]
+    },
+    {
+      "id": "stt",
+      "title": "Speech to text",
+      "does": "Speak or choose a recording and get the words, in Hindi or English. Your audio stays on your device.",
+      "page": "stt",
+      "version": "1",
+      "files": [
+        { "name": "tinyasr.wasm", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/web/tinyasr.wasm", "sha256": "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7", "size": 885977, "serve": true },
+        { "name": "tinyasr-relaxed.wasm", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/web/tinyasr-relaxed.wasm", "sha256": "02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d", "size": 881201, "serve": true },
+        { "name": "silero_vad.onnx.gz", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/models/silero_vad.onnx.gz", "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", "size": 1936861, "serve": true },
+        { "name": "tinylid.bin.gz", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/models/tinylid.bin.gz", "sha256": "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79", "size": 3878012, "serve": true },
+        { "name": "hi-mr-ur.tzf.gz", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/models/hi-mr-ur.tzf.gz", "sha256": "5f537351717b1770462a9d5b5c073e02a8f861b7610afcf517f7b7127cff3840", "size": 31845599, "serve": true },
+        { "name": "en-ru-uk.tzf.gz", "url": "https://raw.githubusercontent.com/dkaraush/tinyasr/82df8aaa266baacd80f54f80459028dd24e55b31/models/en-ru-uk.tzf.gz", "sha256": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", "size": 33400935, "serve": true }
+      ]
+    }
+  ]
+}

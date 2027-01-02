@@ -30,7 +30,7 @@ function originOf(address) {
 /** The link of a chat in Desk: its address and the chat's id in the fragment (the page opens that chat). */
 export function chatLink(address, chatId) {
   const o = originOf(address);
-  if (!o || !/^[a-z]{1,8}_[A-Za-z0-9_-]{4,55}$/.test(String(chatId))) throw new Error('a chat link needs Desk\'s address and a chat id');
+  if (!o || !/^[a-z]{1,8}_[A-Za-z0-9_-]{4,55}$/.test(String(chatId))) throw new Error('a chat link needs Inbox\'s address and a chat id');
   return `${o}/#chat=${chatId}`;
 }
 

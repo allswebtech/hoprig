@@ -79,13 +79,14 @@ export function parseTia(raw, { door, ids = [] }) {
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 /** The chat's last 20 messages as her chat lines, oldest first; a message with no text says its kind. */
-function chatLines(sys, chatId) {
+export function chatLines(sys, chatId) {
   const rows = sys.all(
-    `SELECT message.author, message.kind, message.body, message.at FROM message JOIN chat ON chat.id = message.chat_id
+    `SELECT message.author, message.kind, message.body, message.at, voice.body AS voice FROM message JOIN chat ON chat.id = message.chat_id
+     LEFT JOIN chat_assist voice ON voice.chat_id = message.chat_id AND voice.kind = 'voice:' || message.id
      WHERE message.chat_id = ? AND chat.number_id IN (SELECT id FROM seen) AND message.author <> ? ORDER BY message.at DESC, message.rowid DESC LIMIT ?`,
     chatId, 'system', CHAT_LINES,
   );
-  return rows.reverse().map((m) => ({ who: WHO[m.author], at: Number(m.at), text: clip(m.body ? String(m.body) : `[${m.kind}]`, LINE_MAX) }));
+  return rows.reverse().map((m) => ({ who: WHO[m.author], at: Number(m.at), text: clip(m.body ? String(m.body) : m.voice ? `[voice note] ${m.voice}` : `[${m.kind}]`, LINE_MAX) }));
 }
 
 /** The body of route `POST /api/desk/tia` for a chat: the business note, the answers, this chat only. Checked. */
@@ -98,8 +99,8 @@ export function tiaBody(store, chatId, door, { answers = [] } = {}) {
   return checkBody('POST /api/desk/tia', { door, business, answers: answers.map((a) => ({ id: a.id, text: clip(a.text, LINE_MAX) })), chat: chatLines(sys, chatId) });
 }
 
-/** Ask her once and parse. → { state: ok|resting|failed, result? } (one audit row `tia`: the door, the kind, never a text) */
-export async function askTia(store, { call, now = Date.now() }, body, { chatId = null, numberId = null } = {}) {
+/** Ask her once and parse (`parse`: another door's own parser). → { state: ok|resting|failed, result? } (one audit row `tia`: the door, the kind, never a text) */
+export async function askTia(store, { call, now = Date.now() }, body, { chatId = null, numberId = null, parse = parseTia } = {}) {
   let a;
   try {
     a = await call('POST /api/desk/tia', body);
@@ -107,8 +108,8 @@ export async function askTia(store, { call, now = Date.now() }, body, { chatId =
     a = { state: 'failed' };
   }
   const state = a && ['ok', 'resting', 'failed'].includes(a.state) ? a.state : 'failed';
-  const result = state === 'ok' ? parseTia(a.text, { door: body.door, ids: body.answers.map((x) => x.id) }) : null;
-  store.audit({ kind: 'tia', actor: 'tia', number: numberId, chat: chatId, at: now, detail: { door: body.door, state, ...(result ? { kind: result.kind, person: result.person, ...(result.bad ? { bad: result.bad } : {}) } : {}) } });
+  const result = state === 'ok' ? parse(a.text, { door: body.door, ids: body.answers.map((x) => x.id) }) : null;
+  store.audit({ kind: 'tia', actor: 'tia', number: numberId, chat: chatId, at: now, detail: { door: body.door, state, ...(Number.isSafeInteger(a?.costMicros) ? { costMicros: a.costMicros } : {}), ...(result ? { kind: result.kind, person: result.person, ...(result.bad ? { bad: result.bad } : {}) } : {}) } });
   return { state, result };
 }
 

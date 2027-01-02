@@ -83,7 +83,7 @@
   },
   "overrides": {
     "monaco-editor": {
-      "dompurify": "3.5.2"
+      "dompurify": "3.5.3"
     }
   },
   "allowScripts": {
@@ -92,7 +92,7 @@
   "hoprig": {
     "pins": {
       "trouteai": "1.3.3",
-      "cloudflared": "2026.11.2"
+      "cloudflared": "2026.12.2"
     }
   }
 }

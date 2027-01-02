@@ -31,6 +31,15 @@ const KILL_NOW_MS = 1000; // a stop for a move: SIGTERM at once, SIGKILL after t
 const DRAIN_MS = 2000; // after it exits, how long its output may take to arrive (a child that holds the pipe open)
 const CONTROL_MS = 15_000; // how long an answer to a control request may take
 
+// The last parts of the open sessions are read one after another at the start: side by side, all of them are held
+// parsed at once, which is most of the memory the dashboard then keeps.
+let reads = Promise.resolve();
+const oneByOne = (read) => {
+  const next = reads.then(read);
+  reads = next.catch(() => {});
+  return next;
+};
+
 const fail = (status, message, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 // Lead's plan with its helpers' definitions carrying the window of the provider their requests go to (a plan that sends
@@ -412,7 +421,7 @@ export const claude = {
     } catch {
       return null;
     }
-    return size > WHOLE_MAX ? readTail(f) : null;
+    return size > WHOLE_MAX ? oneByOne(() => readTail(f)) : null;
   },
   earlier: ({ cwd, id }, start) => readEarlier(claude.file(cwd, id), start),
   /** The to-do list of the whole conversation, after a read of its last part only (`tail`: that part's events). */

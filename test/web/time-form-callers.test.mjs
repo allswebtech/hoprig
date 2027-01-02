@@ -42,7 +42,7 @@ const ALLOWED = [
   ['web/desk/desk.js', "['Sun', 'Mon'", 'Desk\'s page is its own origin and loads only /desk.js: a copy of the helper, held equal in test/desk/pages-contract.test.mjs'],
   ['web/desk/desk.js', "['Jan', 'Feb'", 'the same copy of the helper in Desk\'s page'],
   ['web/desk/desk.js', 'two(d.getHours())', 'the same copy of the helper in Desk\'s page'],
-  ['web/desk/desk.js', 'new Intl.DateTimeFormat().resolvedOptions().timeZone', 'the browser\'s time zone as the default of Desk\'s opening hours, not a time shown'],
+  ['web/desk/m/settings.js', 'new Intl.DateTimeFormat().resolvedOptions().timeZone', 'the browser\'s time zone as the default of the opening hours, not a time shown'],
   ['web/ship.js', "toLocaleDateString('en-GB', { weekday: 'long' })", 'the day\'s name as the default name of a put-together, not a date shown'],
 ];
 

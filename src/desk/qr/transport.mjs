@@ -30,6 +30,8 @@ import { makeSocket, SILENT_LOGGER, socketOptions } from './socket.mjs';
 const MARKS = { 0: 'failed', 2: 'sent', 3: 'delivered', 4: 'read', 5: 'read' };
 const MEMORY_MAX = 20_000;
 const GROUPS_EVERY_MS = 10 * 60 * 1000;
+/** How long a link stays open before the counts of reconnects start again. */
+export const STABLE_MS = 10_000;
 
 /** A Map that forgets its oldest entries past `max`. */
 const bounded = (max) => {
@@ -73,6 +75,7 @@ export function qrTransport({
   let refused = false; // the store refused this link (another number's phone, or not this number's own): nothing more goes in
   let attempt = 0;
   let counted = 0;
+  let openedAt = null; // when the socket in use said `open`
   let pairing = null; // { phone, sock } while a pairing code is asked for or shown (sock: the socket it was asked on)
   let lastGroups = 0;
   let queue = Promise.resolve();
@@ -226,8 +229,7 @@ export function qrTransport({
     }
     if (u.connection === 'open') {
       clearExpiry();
-      attempt = 0;
-      counted = 0;
+      openedAt = now();
       pairing = null;
       const self = selfIdentity(s.user);
       const phone = phoneOf(normalJid(s.user?.id)) || self.phone || null;
@@ -242,6 +244,13 @@ export function qrTransport({
     if (s !== sock || leaving) return;
     sock = null;
     ready.reset();
+    // Baileys says `open` before WhatsApp has answered its first request, so a login it then refuses also says `open`:
+    // only a link that stayed open starts the counts again, or such a close would be retried for ever
+    if (openedAt !== null && now() - openedAt >= STABLE_MS) {
+      attempt = 0;
+      counted = 0;
+    }
+    openedAt = null;
     const linked = !!auth?.linked();
     if (!linked && clock.expired()) return end('logged-out', code, true, true); // the link was not taken in time
     const a = closeAction(code, { attempt, counted });
@@ -359,6 +368,7 @@ export function qrTransport({
       // a new start (Link again after an end) begins clean: no counts, no code asked, a new import
       attempt = 0;
       counted = 0;
+      openedAt = null;
       pairing = null;
       refused = false;
       clock.restart();
@@ -397,7 +407,7 @@ export function qrTransport({
     /** How many earlier messages the cap left out of this link's import (the line that says so). */
     historyLeft: () => history.left,
 
-    async send(chat, message, { author = 'person' } = {}) {
+    async send(chat, message, { author = 'person', first = false } = {}) {
       const c = checkSendChat(chat);
       const m = checkOut(message);
       const who = author === 'rule' ? 'rule' : 'person';
@@ -409,7 +419,8 @@ export function qrTransport({
         if (state.state !== 'open' || !sock) throw new SendError('not-linked');
         const stored = typeof lastIn === 'function' ? await lastIn(c.thread) : null;
         const last = Math.max(lastInMem.get(c.thread) || 0, Number.isFinite(stored) ? stored : 0);
-        if (!canReply(last, now())) throw new SendError('replies-only', 'he must write first: a QR number only replies, within 24 hours');
+        // The one first message: a person's press, one person (the route's caps are features/grow.mjs).
+        if (!canReply(last, now()) && !(first && who === 'person' && c.kind === 'direct' && !last)) throw new SendError('replies-only', 'he must write first: a QR number only replies, within 24 hours');
         const pace = pacer.check(who);
         if (!pace.ok) throw new SendError('pace', 'the hourly cap of this number', { retryAt: pace.retryAt });
         const content = contentFor(m, { mediaDir: media });

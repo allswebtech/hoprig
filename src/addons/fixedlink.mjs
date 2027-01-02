@@ -35,7 +35,7 @@ import { RECONNECT_WORDS, previewLabels, previewPort, tokenWords, zoneOf } from 
 
 /** Desk's entry on the Custom address (src/addons/desk.mjs): made and taken away only with Desk's Turn on and Turn off. */
 export const DESK_ADDON = 'desk';
-const DESK_OWN = 'Desk\'s address is turned on and off with Desk (Settings, Add-ons).';
+const DESK_OWN = 'Inbox\'s address is turned on and off with Inbox (Settings, Add-ons).';
 
 const homeDir = () => path.join(fixedDir(), 'home');
 const emptyDir = () => path.join(fixedDir(), 'empty');

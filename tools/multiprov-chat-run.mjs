@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { signIn } from './apiclient.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (n, d) => {
@@ -79,20 +80,7 @@ saveConfig({ addons: closedGateways(), claudeBin: CLAUDE, router: { port: PB + 1
 const app = createServer({ watch: false, automation: { tick: false }, dashboardFile: false, workspace: { dir: D.ws, projectsDir: () => path.join(D.workspace, 'projects') } });
 await app.listen(PB, '127.0.0.1');
 const base = `http://127.0.0.1:${PB}`;
-let cookie = '';
-async function api(method, p, body) {
-  const r = await fetch(base + p, { method, headers: { ...(body !== undefined ? { 'Content-Type': 'application/json', Origin: base } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const t = await r.text();
-  let json = null;
-  try {
-    json = JSON.parse(t);
-  } catch {
-    /* not JSON */
-  }
-  if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t.slice(0, 300)}`);
-  return { json, headers: r.headers };
-}
-cookie = (await api('POST', '/api/login', { password })).headers.get('set-cookie').split(';')[0];
+const api = await signIn(base, password);
 
 const checks = [];
 const check = (what, ok) => {

@@ -66,7 +66,7 @@ export function assignChat(store, viewer, chatId, personId, { now = Date.now(), 
     let tell = null;
     if (personId !== null) {
       const who = peopleSeeing(store, 'team').find((p) => p.id === personId);
-      if (!who) throw new AssignError('unknown', 'there is no such person in Desk');
+      if (!who) throw new AssignError('unknown', 'there is no such person in Inbox');
       if (!peopleSeeing(store, chat.seen_by).some((p) => p.id === personId)) throw new AssignError('refused', 'this person does not see this number: share it with the team first');
       if (who.role === 'member' && personId !== viewer.id && Number(who.tell) === 1) tell = personId;
     }

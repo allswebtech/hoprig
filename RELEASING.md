@@ -27,11 +27,14 @@ A release is one tag on a commit of main. Everything else follows from it in `.g
    has passed on that commit: on Linux and macOS with Node.js 24 (the lowest Hoprig runs on, `src/nodefloor.mjs`)
    and 26. Its Windows jobs, on the same two versions, may fail: Windows is experimental, and its jobs do not hold a release back. For now the arm64 Linux job may fail as well: it does not hold a release back until its runs are green.
    Before a tag, the release job's own order and limits (the tests run as the `test` workflow runs them, within 55 minutes) are what counts.
-3. `node tools/test.mjs test/workspace/lostcomputer.test.mjs`: the proof that a lost computer costs nothing. It
+3. `GH_TOKEN=$(gh auth token) node tools/advisory-check.mjs`: no pinned package has a published security advisory,
+   in GitHub's database or on the package's own repository (which `npm audit` does not read). The release job runs it
+   too and refuses the tag on a finding: move the pin, after reading what the new version brings.
+4. `node tools/test.mjs test/workspace/lostcomputer.test.mjs`: the proof that a lost computer costs nothing. It
    builds a workspace with work in progress on a temporary home, runs the upkeep and a drop, deletes that home,
    restores on a second one from a stand-in git server on disk, and compares every repository. Read its last line:
    every result must have arrived, with no test failed. Do not tag when it fails.
-4. Tag that commit of main and push the tag:
+5. Tag that commit of main and push the tag:
 
    ```sh
    git tag v0.3.3 && git push origin v0.3.3

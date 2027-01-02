@@ -66,7 +66,7 @@ import { rememberUsage, usageForgotten } from './routerstate.mjs';
 import { changeRun, clearFile, readRun, watchFile, writeRun as write } from './runfile.mjs';
 import { RUN_ID_RE } from './launchfile.mjs';
 import { noteEnd, noteStart } from './work/sessionlog.mjs';
-import { replaceFile } from './replacefile.mjs';
+import { replaceFile, writeTmp } from './replacefile.mjs';
 
 export { readRun };
 
@@ -101,7 +101,7 @@ function noteEnded(run, at = Date.now()) {
     if (fs.statSync(endedFile()).size > ENDED_MAX_BYTES) {
       const keep = ranBefore(at).map((r) => JSON.stringify(r)).join('\n');
       const tmp = `${endedFile()}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, keep ? `${keep}\n` : '', { mode: 0o600 });
+      writeTmp(tmp, keep ? `${keep}\n` : '', { mode: 0o600 });
       replaceFile(tmp, endedFile());
     }
   } catch {

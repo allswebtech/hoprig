@@ -1,4 +1,4 @@
-// A fake of Baileys 7.2.4 for the QR tests: makeWASocket gives a socket whose `ev` is an EventEmitter that
+// A fake of Baileys 7.4.0 for the QR tests: makeWASocket gives a socket whose `ev` is an EventEmitter that
 // the test drives with the event shapes of Baileys' own types (Types/Events.d.ts, Types/State.d.ts, Types/Message.d.ts):
 // connection.update with a QR, open and each close code (a Boom-like error with output.statusCode), messages.upsert
 // notify and append (the echo of our own send comes on the next tick, as Socket/messages-send.js emitOwnMessage does),

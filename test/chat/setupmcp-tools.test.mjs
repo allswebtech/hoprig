@@ -23,11 +23,11 @@ test('C4: without HOPRIG_SETUP_TOOLS tools/list is today\'s bytes; with preview 
   const today = await list(SETUP_CATALOG);
   assert.equal(await list(setupCatalog({})), today);
   const both = JSON.parse(await list(setupCatalog({ HOPRIG_SETUP_TOOLS: 'set_up,preview' }))).result.tools;
-  assert.deepEqual(both.map((x) => x.name), ['set_up', 'preview']);
-  assert.equal(both[1].description, PREVIEW_DESCRIPTION);
-  assert.equal(both[1].inputSchema.additionalProperties, false);
-  assert.deepEqual(both[1].inputSchema.required, ['action']);
-  assert.deepEqual(both[1].inputSchema.properties.action.enum, ['list', 'start', 'stop', 'status']);
+  assert.deepEqual(both.map((x) => x.name), ['set_up', 'config', 'preview']);
+  assert.equal(both[2].description, PREVIEW_DESCRIPTION);
+  assert.equal(both[2].inputSchema.additionalProperties, false);
+  assert.deepEqual(both[2].inputSchema.required, ['action']);
+  assert.deepEqual(both[2].inputSchema.properties.action.enum, ['list', 'start', 'stop', 'status']);
 });
 
 test('C4: the client posts a call of preview to /api/chat-setup/preview with the same token, set_up as before', async () => {
@@ -126,19 +126,19 @@ async function dashboard(t, name) {
 
 test('C4: a chat whose folder has a candidate gets preview, its sentence and its rule; one without starts as today', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
   const { SETUP_WORDS } = await import('../../src/chat/setupdoor.mjs');
-  const { SETUP_RULE } = await import('../../src/chat/setupmcp.mjs');
+  const { CONFIG_RULE, SETUP_RULE } = await import('../../src/chat/setupmcp.mjs');
   const { PREVIEW_WORDS } = await import('../../src/preview/chattool.mjs');
   const d = await dashboard(t, 'setupmcp-preview-start');
   const confOf = (args) => JSON.parse(fs.readFileSync(args[args.indexOf('--mcp-config') + 1], 'utf8')).mcpServers['hoprig-setup'];
   await d.owner('POST', '/api/chats', { dir: d.bare, profile: 'max', permissionMode: 'manual', text: 'hello' });
   const plain = await until('the first start', () => d.starts()[0]);
   assert.equal(plain[plain.indexOf('--append-system-prompt') + 1], SETUP_WORDS);
-  assert.equal(plain[plain.indexOf('--allowedTools') + 1], SETUP_RULE);
+  assert.equal(plain[plain.indexOf('--allowedTools') + 1], `${SETUP_RULE},${CONFIG_RULE}`);
   assert.ok(!Object.hasOwn(confOf(plain).env, 'HOPRIG_SETUP_TOOLS'), 'today\'s server environment');
   await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'max', permissionMode: 'manual', text: 'hello' });
   const given = await until('the second start', () => d.starts()[1]);
   assert.equal(given[given.indexOf('--append-system-prompt') + 1], `${SETUP_WORDS}\n\n${PREVIEW_WORDS}`);
-  assert.equal(given[given.indexOf('--allowedTools') + 1], `${SETUP_RULE},mcp__hoprig-setup__preview`);
+  assert.equal(given[given.indexOf('--allowedTools') + 1], `${SETUP_RULE},${CONFIG_RULE},mcp__hoprig-setup__preview`);
   assert.equal(confOf(given).env.HOPRIG_SETUP_TOOLS, 'set_up,preview');
 });
 

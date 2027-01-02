@@ -210,7 +210,7 @@ export class Engine extends EventEmitter {
     const cfgFile = path.join(this.dir, 'mcp.json');
     fs.writeFileSync(cfgFile, JSON.stringify(mcpConfig({ url: this.o.url, tokenFile: this.o.tokenFile, conversation: this.o.conversation, accepted: this.o.accepted === true, ...(this.o.mcpCommand || {}) })), { mode: 0o600 });
     const args = engineArgs({ systemPrompt: this.o.systemPrompt, mcpConfigFile: cfgFile, sessionId: this.sessionId, resume: this.started, model: this.o.model, maxBudgetUsd: this.o.maxBudgetUsd });
-    const env = await (this.o.resolveEnv || engineEnv)(this.o.profile);
+    const env = this.env = await (this.o.resolveEnv || engineEnv)(this.o.profile);
     // An empty working folder of her own: no project's CLAUDE.md, settings or .mcp.json is near it.
     const cwd = path.join(this.dir, 'work');
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });

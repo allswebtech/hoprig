@@ -33,7 +33,7 @@ function serve(args, env, bin = BIN) {
   });
 }
 
-for (const [args, name, tools] of [[['--setup'], 'hoprig-setup', ['set_up']], [['--parts'], 'hoprig-parts', null]]) {
+for (const [args, name, tools] of [[['--setup'], 'hoprig-setup', ['set_up', 'config']], [['--parts'], 'hoprig-parts', null]]) {
   test(`hoprig mcp ${args[0]} answers as before and loads neither Tia's catalog nor the preview's finder`, async () => {
     const box = sandbox('mcp-start');
     try {
@@ -59,8 +59,8 @@ test('the set-up server with the preview tool lists it, still without the previe
     const env = { ...process.env, HOME: box.home, USERPROFILE: box.home, APPDATA: box.home, LOCALAPPDATA: box.home, HOPRIG_DASHBOARD_URL: 'http://127.0.0.1:9', HOPRIG_SETUP_TOKEN_FILE: path.join(box.root, 'none.token'), HOPRIG_SETUP_TOOLS: 'set_up,preview' };
     const r = await serve(['--setup'], env);
     const { PREVIEW_DESCRIPTION } = await import('../../src/preview/chattool.mjs');
-    assert.deepEqual(r.answers[1].result.tools.map((t) => t.name), ['set_up', 'preview']);
-    assert.equal(r.answers[1].result.tools[1].description, PREVIEW_DESCRIPTION);
+    assert.deepEqual(r.answers[1].result.tools.map((t) => t.name), ['set_up', 'config', 'preview']);
+    assert.equal(r.answers[1].result.tools[2].description, PREVIEW_DESCRIPTION);
     assert.deepEqual(r.loaded.filter((u) => HEAVY.some((h) => u.endsWith(h))), []);
   } finally {
     box.cleanup();

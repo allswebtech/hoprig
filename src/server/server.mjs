@@ -57,7 +57,8 @@ import { handsOffFeature } from './handsoff.mjs';
 import { herRightsFeature } from './herrights.mjs';
 import { herSigninFeature } from './hersignin.mjs';
 import { handsOffOffered } from '../handsoff.mjs';
-import { stateDir, tilde } from '../paths.mjs';
+import { configDir, stateDir, tilde } from '../paths.mjs';
+import { sweepTmp } from '../replacefile.mjs';
 import { fromHerDoor } from './herdoor.mjs';
 import { assertServes, deleteProfile, listProfiles, publicProfile } from '../profiles.mjs';
 import { listRuns, runsConversation } from '../runs.mjs';
@@ -159,6 +160,7 @@ import { heldError, heldUntil } from '../operator/decide-store.mjs';
 import { asksAdapter } from '../operator/decide-asks.mjs';
 import { previewFeature } from '../preview/feature.mjs';
 import { shipFeature } from '../ship/feature.mjs';
+import { toolsFeature } from '../tools/feature.mjs';
 import { storeFeature } from '../store/feature.mjs';
 import { previewAddressFeature } from '../preview/addressfeature.mjs';
 import { previewProxyFeature } from '../preview/proxyfeature.mjs';
@@ -444,7 +446,7 @@ export function createServer(opts = {}) {
   // "Say how to work, in the chat": an App chat's one tool for its set-up (src/chat/setupdoor.mjs).
   // The chat's tool preview (src/preview/chattool.mjs), served by the same door: its card's answer is a route below.
   const previewChat = previewTool({ chat, units: () => features.find((f) => f.name === 'preview')?.units, candidates: previewCandidates, push: (id, ev) => chat.event(id, ev), ...opts.previewTool });
-  const setup = setupDoor({ chat, ctx, preview: previewChat, isPart: (id) => chat.cards().some((x) => parts.handedOf(x.id).some((p) => p.id === id)), limited: () => (autoswitch.unavailableProfiles ? autoswitch.unavailableProfiles() : {}), ...opts.setup });
+  const setup = setupDoor({ chat, ctx, preview: previewChat, ops: () => features.find((f) => f.name === 'assistant')?.ops, isPart: (id) => chat.cards().some((x) => parts.handedOf(x.id).some((p) => p.id === id)), limited: () => (autoswitch.unavailableProfiles ? autoswitch.unavailableProfiles() : {}), ...opts.setup });
   const connectors = connectorsFeature(ctx, { chat, ...opts.connectors }); // Connectors: every connector in one place, given to a chat at its start
   chat.setStartMore((c) => joinMore([setup.startMore(c), connectors.startMore(c)]));
   const learn = learnFeature(ctx, opts.learn);
@@ -480,6 +482,7 @@ export function createServer(opts = {}) {
     editorFeature(ctx, opts.editor), // the code editor's files and git under /api/code/ (another computer's token too); removes VS Code Server's leftovers once
     codeOpenFeature(ctx, { pages }), // `code` in a terminal Hoprig started opens the editor on the page that shows it (src/editor/codecmd.mjs)
     automationFeature(ctx, { tick: opts.watch !== false, chat, work: () => work.sched, ...opts.automation }), // queue, schedules (also of chats and runs that end by themselves), restore, retry, updates, idle care
+    toolsFeature(ctx, opts.tools), // Tools: daily tools (voice, media) added on a press, run one job at a time (src/tools)
     addonsFeature(ctx, opts.addons), // Settings → Add-ons: install, start, stop, update, set up as an account
     gatewayHostFeature(ctx, opts.gatewayhost), // Health → Gateways: start, stop and run a gateway as a service on this computer, behind a confirmation that names it
     gatewayManageFeature(ctx, opts.gatewaymanage), // Providers → the shipped gateway: its accounts, limits, Add, combos and keys, through its own management interface (never Tia's)
@@ -1695,6 +1698,8 @@ export function createServer(opts = {}) {
         function started() {
           if (opts.watch !== false) watcher.start();
           if (opts.watch !== false) memory.start();
+          // The temporary files a stopped write of an earlier process left (a full disk) go after a day.
+          sweepTmp([configDir(), stateDir()]);
           // Its requests list the run records: on Windows asking the system who runs a pid takes most of a second.
           processes.askInBackground();
           // Whether a Claude account is signed in here, and on which plan: asked once now and then every half hour,

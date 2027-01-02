@@ -6,8 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  DAY, announceNote, beginUpdate, canRollBack, clearStopped, confirmStart, dashboardAnswers, dashboardVersion, isStopped, keep, keeperDir, markStopped, markVerified,
-  prepareUpdate, readNote, refreshFiles, readUpdate, rollBack, startCheck, undoUpdate,
+  DAY, announceNote, canRollBack, clearStopped, confirmStart, dashboardAnswers, dashboardVersion, isStopped, keep, keeperDir, markStopped, markVerified,
+  readNote, refreshFiles, readUpdate, rollBack, startCheck,
 } from '../../src/keeper/keep.mjs';
 
 const made = [];
@@ -44,6 +44,14 @@ function rig({ state, upWhen = () => false, files = [], push = [] } = {}) {
     },
     clock: { set: (v) => { t = v; }, get: () => t, add: (ms) => { t += ms; } },
   };
+}
+
+/** What a version from before the staged switch left: a copy of the install in previous/tree and its record. */
+function keptCopy(root, version, state) {
+  const tree = path.join(keeperDir(state), 'previous', 'tree');
+  fs.rmSync(tree, { recursive: true, force: true });
+  fs.cpSync(root, tree, { recursive: true, verbatimSymlinks: true });
+  fs.writeFileSync(path.join(keeperDir(state), 'update.json'), JSON.stringify({ from: version, to: null, root, at: Date.now(), verified: false, rolledBack: false }));
 }
 
 test('while the owner stopped Hoprig himself the keeper does nothing at all', async () => {
@@ -112,7 +120,7 @@ test('a bad file that does not help: one rewrite and then the rollback, one each
   const state = tmp();
   // The kept version 0.3.5 and the update record.
   const old = install(state, '0.3.5', { 'old.txt': 'kept' });
-  assert.equal(prepareUpdate({ root: old, version: '0.3.5', state }).ok, true);
+  keptCopy(old, '0.3.5', state);
   fs.writeFileSync(path.join(old, 'package.json'), JSON.stringify({ version: '0.3.6' })); // the update changed it
   fs.rmSync(path.join(old, 'old.txt'));
   const file = path.join(state, 'hoprig.service');
@@ -141,7 +149,7 @@ test('a rollback is made only for an update under a day old that never passed it
   for (const [name, change] of cases) {
     const dir = tmp();
     const root = install(dir, '0.3.5');
-    assert.equal(prepareUpdate({ root, version: '0.3.5', state: dir }).ok, true);
+    keptCopy(root, '0.3.5', dir);
     const f = path.join(keeperDir(dir), 'update.json');
     fs.writeFileSync(f, JSON.stringify(change(JSON.parse(fs.readFileSync(f, 'utf8')))));
     assert.equal(canRollBack({ state: dir }), false, name);
@@ -191,7 +199,7 @@ test('a start clears the owner stop and the episode; a new version up for a minu
   const state = tmp();
   markStopped(state);
   const root = install(state, '0.3.5');
-  prepareUpdate({ root, version: '0.3.5', state });
+  keptCopy(root, '0.3.5', state);
   fs.mkdirSync(keeperDir(state), { recursive: true });
   fs.writeFileSync(path.join(keeperDir(state), 'episode.json'), '{}');
   fs.writeFileSync(path.join(keeperDir(state), 'note.json'), JSON.stringify({ kind: 'rollback', text: 'x', at: Date.now(), told: true }));
@@ -207,24 +215,11 @@ test('a start clears the owner stop and the episode; a new version up for a minu
   assert.equal(markVerified({ state }), false, 'once');
 });
 
-test('an update that cannot keep the running version aside does not start; only npm installs are swapped', () => {
-  const state = tmp();
-  const root = install(state, '0.3.5');
-  assert.deepEqual(beginUpdate({ kind: 'git', root, version: '0.3.5', state }), { kept: false });
-  assert.equal(readUpdate(state), null, 'a git checkout is never swapped');
-  const bad = beginUpdate({ kind: 'npm', root, version: '0.3.5', state, copy: () => { throw new Error('disk full'); } });
-  assert.equal(bad.kept, false);
-  assert.match(bad.error, /disk full/);
-  assert.equal(readUpdate(state), null);
-  assert.deepEqual(beginUpdate({ kind: 'npm', root, version: '0.3.5', state }), { kept: true });
-  assert.match(undoUpdate({ state }), /Version 0\.3\.5 is back/);
-});
-
 test('on Windows a rollback first gives the background tasks the plain start, while the newer version is still in place; elsewhere nothing', () => {
   for (const platform of ['win32', 'linux', 'darwin']) {
     const state = tmp();
     const root = install(state, '0.6.0');
-    beginUpdate({ kind: 'npm', root, version: '0.6.0', state });
+    keptCopy(root, '0.6.0', state);
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.7.0' }));
     const seen = [];
     const tasksBack = () => {
@@ -241,7 +236,7 @@ test('on Windows a rollback first gives the background tasks the plain start, wh
   // A step that throws (no PowerShell) does not stop the rollback; it is a line in the log.
   const state = tmp();
   const root = install(state, '0.6.0');
-  beginUpdate({ kind: 'npm', root, version: '0.6.0', state });
+  keptCopy(root, '0.6.0', state);
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.7.0' }));
   assert.equal(rollBack({ state, platform: 'win32', tasksBack: () => { throw new Error('spawnSync powershell.exe ENOENT'); } }).ok, true);
   assert.match(fs.readFileSync(path.join(keeperDir(state), 'keeper.log'), 'utf8'), /before going back: the background tasks were not changed \(spawnSync powershell\.exe ENOENT\)/);
@@ -252,7 +247,7 @@ test('start check after an update: a new version that answers stays, one that do
   for (const answers of [true, false]) {
     const state = tmp();
     const root = install(state, '0.3.5');
-    beginUpdate({ kind: 'npm', root, version: '0.3.5', state });
+    keptCopy(root, '0.3.5', state);
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ version: '0.3.6' }));
     fs.rmSync(path.join(root, 'src'), { recursive: true }); // a module removed: the half update
     const calls = [];

@@ -21,11 +21,11 @@ import { claudeDir } from '../paths.mjs';
 import { isPayPerUse } from '../profiles.mjs';
 import { mapModel } from '../router.mjs';
 import { compareVersions } from '../setup/system.mjs';
-import { ALIASES, TOOL_VERSION, isSmall, toolNames } from './names.mjs';
+import { ALIASES, isSmall, toolNames } from './names.mjs';
 
-// The version the setting was read from; an older or unknown Claude Code gets no `modelOverrides` (the small model's
-// variable is plain environment and is set for every version).
-export const MAP_SINCE = TOOL_VERSION;
+// The oldest version the setting was read from (2.1.358 takes it too); an older or unknown Claude Code gets no
+// `modelOverrides` (the small model's variable is plain environment and is set for every version).
+export const MAP_SINCE = '2.1.328';
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@+\-[\]]{0,119}$/;
 
 /**

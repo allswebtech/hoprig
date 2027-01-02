@@ -185,23 +185,3 @@ export function findReport(id) {
   if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return null;
   return listReports().reports.find((x) => x.report.id === id) || null;
 }
-
-/**
- * A recorder for one piece of work: step(id, end, { stepIns }) as it goes, then done(error) makes the report.
- * kind: one of KINDS. Each call is safe to make whatever happens; done() makes at most one report.
- */
-export function fieldRun(kind, { now = Date.now } = {}) {
-  const startedAt = now();
-  const steps = [];
-  let made = false;
-  return {
-    step(id, end, { stepIns = 0 } = {}) {
-      steps.push({ id, end, stepIns });
-    },
-    done(error = null, more = {}) {
-      if (made) return null;
-      made = true;
-      return makeReport({ kind, steps, error, startedAt, endedAt: now(), ...more });
-    },
-  };
-}

@@ -239,6 +239,16 @@ export class Chat extends Timeline {
     return this.busy() ? 'working' : 'waiting';
   }
 
+  /**
+   * Pack the events (timeline.mjs) when nobody reads them: no process, no page that follows, and either no page or
+   * message looked at it since the start or none read it for `idleMs`. → true when they were packed now.
+   */
+  coolIfIdle(idleMs, now = Date.now()) {
+    if (this.session || this.starting || this.ending || this.loading || this.earlierRead || this.busy() || this.pending.size || this.followed()) return false;
+    if (this.looked && now - this.usedAt < idleMs) return false;
+    return this.cool();
+  }
+
   /** The status may have changed: say so (and when it did). */
   changed() {
     const s = this.status();

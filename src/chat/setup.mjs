@@ -30,7 +30,7 @@ export const SAY = Object.freeze({
   MORE_NEW: 'The permission mode of new sessions lets more run only from Settings → New sessions.',
   ULTRA_NEW: 'Ultracode is turned on in a chat, not for new chats.',
   OWNER: 'Only the owner\'s own message can change the set-up.',
-  PAID: 'Also use pay-per-use providers is the owner\'s own switch on the Providers page.',
+  PAID: 'set_up does not turn pay-per-use providers on: config does (act auto-mode, value { pay_per_use: true }, on his card).',
   SAME: 'Nothing to change: this is the set-up already.',
   HELPERS_NEED_LEAD: 'Helpers are Lead model\'s: turn Lead model on first.',
   HELPERS_KINDS: 'helpers_models names runner, coder and thinker only.',

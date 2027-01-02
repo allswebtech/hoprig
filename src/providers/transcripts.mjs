@@ -20,9 +20,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { claudeDir, stateDir } from '../paths.mjs';
 import { classify } from './table.mjs';
-import { replaceFile } from '../replacefile.mjs';
+import { replaceFile, writeTmp } from '../replacefile.mjs';
 
-export const LIMITS = Object.freeze({ files: 64, bytes: 2 * 1024 * 1024, perFile: 512 * 1024, tail: 256 * 1024, line: 1024 * 1024, stats: 4000, ms: 300 });
+export const LIMITS = Object.freeze({ files: 64, bytes: 2 * 1024 * 1024, perFile: 512 * 1024, tail: 256 * 1024, line: 1024 * 1024, stats: 4000, turn: 500, ms: 300 });
 const DAY = 24 * 3600_000;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const AGENT_FILE = /^agent-([\w-]{1,80})\.jsonl$/;
@@ -99,7 +99,7 @@ export function ownConversations({ file = () => path.join(stateDir(), 'operator'
         try {
           fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
           const tmp = `${file()}.${process.pid}.tmp`;
-          fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(kept)), { mode: 0o600 });
+          writeTmp(tmp, JSON.stringify(Object.fromEntries(kept)), { mode: 0o600 });
           replaceFile(tmp, file());
           disk = new Map(kept);
         } catch { /* kept in memory: the next look writes it again */ }
@@ -211,10 +211,12 @@ export function transcriptReader({ dir = () => path.join(claudeDir(), 'projects'
   // a new name in its project folder: each folder's last listing is kept, and in a folder that changed in the last day
   // the names it did not hold are walked first (with more files than the cap, a walk in name order spent the cap on old
   // files every time and never reached a new session listed late, also inside one big folder). Every other entry, of
-  // recent folders and then of the older ones, is walked in turns, each look going on where the last one stopped, so a
-  // session that goes on (its file grows, its folder's time does not change) is reached within a few looks.
+  // recent folders and then of the older ones, is walked in turns, limits.turn of them a look, each look going on where
+  // the last one stopped, so a session that goes on (its file grows, its folder's time does not change) is reached
+  // within a few looks. A folder whose time did not change holds the same names: it is not listed again.
   let turn = 0; // how many entries of this round of turns the walk has passed
   const listed = new Map(); // project folder → the names of its last listing
+  const lists = new Map(); // project folder → { at (its time), list, names }
   function candidates(t) {
     const out = [];
     let stats = 0;
@@ -260,12 +262,19 @@ export function transcriptReader({ dir = () => path.join(claudeDir(), 'projects'
       }
       return true;
     };
-    const listOf = (pdir) => {
+    // `at`: the folder's time. Only a time old enough to tell a later write apart keeps the list.
+    const listOf = (pdir, at) => {
+      const k = lists.get(pdir);
+      if (k && k.at === at && Date.now() - at > CLOCK_MS) return k;
+      let list = [];
       try {
-        return fs.readdirSync(pdir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+        list = fs.readdirSync(pdir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
       } catch {
-        return [];
+        /* gone meanwhile */
       }
+      const now_ = { at, list, names: new Set(list.map((e) => e.name)) };
+      lists.set(pdir, now_);
+      return now_;
     };
     const recent = [];
     const older = [];
@@ -275,11 +284,11 @@ export function transcriptReader({ dir = () => path.join(claudeDir(), 'projects'
       here.add(pdir);
       const st = statOf(pdir);
       if (st && t - st.mtimeMs <= DAY) recent.push({ pdir, at: st.mtimeMs });
-      else older.push(pdir);
+      else older.push({ pdir, at: st ? st.mtimeMs : 0 });
     }
-    for (const pdir of listed.keys()) if (!here.has(pdir)) listed.delete(pdir);
+    for (const map of [listed, lists]) for (const pdir of map.keys()) if (!here.has(pdir)) map.delete(pdir);
     recent.sort((a, b) => b.at - a.at);
-    older.sort();
+    older.sort((a, b) => (a.pdir < b.pdir ? -1 : 1));
     // New names first (a folder not listed before is new as a whole), each known once it was walked, so a look the cap
     // stops goes on with the rest of them; the known ones join the round of turns.
     // What the reader saw change in the last day (a transcript, or a session folder whose agents wrote): walked on every
@@ -291,9 +300,8 @@ export function transcriptReader({ dir = () => path.join(claudeDir(), 'projects'
       if (path.basename(path.dirname(f)) === 'subagents') hot.add(path.dirname(path.dirname(f)));
     }
     const round = [];
-    for (const { pdir } of recent) {
-      const list = listOf(pdir);
-      const names = new Set(list.map((e) => e.name));
+    for (const { pdir, at } of recent) {
+      const { list, names } = listOf(pdir, at);
       const known = new Set([...(listed.get(pdir) || [])].filter((n) => names.has(n)));
       listed.set(pdir, known);
       for (const e of list) {
@@ -305,19 +313,22 @@ export function transcriptReader({ dir = () => path.join(claudeDir(), 'projects'
       }
     }
     let passed = 0;
+    let walked = 0;
+    let full = false; // this look's turn is used up: the next one goes on from `turn`
     const inTurn = (pdir, e) => {
-      if (passed++ < turn) return true;
-      if (entry(pdir, e)) return true;
+      if (full || passed++ < turn) return;
+      if (walked++ < (limits.turn ?? Infinity) && entry(pdir, e)) return;
       turn = passed - 1;
-      return false;
+      full = true;
     };
-    for (const [pdir, e] of round) if (!inTurn(pdir, e)) return out;
-    for (const pdir of older) {
-      const list = listOf(pdir);
+    for (const [pdir, e] of round) inTurn(pdir, e);
+    for (const { pdir, at } of older) {
+      const { list, names } = listOf(pdir, at);
       // No name of it is new: the folder did not change in the last day.
-      listed.set(pdir, new Set(list.map((e) => e.name)));
-      for (const e of list) if (!inTurn(pdir, e)) return out;
+      listed.set(pdir, names);
+      for (const e of list) inTurn(pdir, e);
     }
+    if (full) return out;
     turn = 0; // every entry was reached: the next look starts the round again
     return out;
   }

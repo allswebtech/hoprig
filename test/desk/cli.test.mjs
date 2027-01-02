@@ -31,8 +31,8 @@ const fakeDesk = (o = {}) => ({
   address: () => ({ url: 'https://pc-desk.example.com', kind: 'custom' }),
   status: async () => ({ installed: !!o.installed }),
   async install() { this.calls.push('install'); return { ok: true }; },
-  async start() { this.calls.push('start'); return { ok: true, said: 'Desk runs: https://pc-desk.example.com' }; },
-  async stop() { this.calls.push('stop'); return { ok: true, said: 'Desk is off. Its chats, numbers and settings stay on this computer.' }; },
+  async start() { this.calls.push('start'); return { ok: true, said: 'Inbox runs: https://pc-desk.example.com' }; },
+  async stop() { this.calls.push('stop'); return { ok: true, said: 'Inbox is off. Its chats, numbers and settings stay on this computer.' }; },
 });
 const ROUTES = { 'POST /local/link': {}, 'POST /local/unlink': {}, 'POST /local/export': {}, 'POST /local/api-check': {} };
 fs.mkdirSync(P.deskKeyDir(), { recursive: true });
@@ -43,7 +43,7 @@ test('desk is a command word, with its help and its line in the long help', asyn
   const text = await helpText('desk', null, '');
   assert.match(text, /hoprig desk on \| off/);
   assert.match(text, /hoprig desk link \[--phone <number>\]/);
-  assert.match(HELP_ALL, /hoprig desk {17}Desk, the WhatsApp inbox add-on/);
+  assert.match(HELP_ALL, /hoprig desk {17}Inbox \(your WhatsApp numbers\)/);
   assert.doesNotMatch(C.USAGE, /serve/, 'serve is what the add-on runs, not in the list');
 });
 
@@ -60,11 +60,11 @@ test('inside a coding tool\'s shell every desk command is refused', async () => 
 test('status: off, on with its numbers and what waits, on but not answering', async () => {
   let o = io();
   assert.equal(await C.main([], { ...o, desk: fakeDesk(), env: {} }), 0);
-  assert.deepEqual(o.lines, ['Desk is off. Turn it on: hoprig desk on']);
+  assert.deepEqual(o.lines, ['Inbox is off. Turn it on: hoprig desk on']);
   saveConfig({ desk: { on: true, port: 7436 } });
   o = io();
   assert.equal(await C.main([], { ...o, desk: fakeDesk(), env: {} }), 0);
-  assert.deepEqual(o.lines, ['Desk is on: https://pc-desk.example.com', '  Shop (QR, n_shop1234): open, +919800000000', '  Sales (API, n_api99999): token', '2 chats wait, 1 rule to approve.']);
+  assert.deepEqual(o.lines, ['Inbox is on: https://pc-desk.example.com', '  Shop (QR, n_shop1234): open, +919800000000', '  Sales (API, n_api99999): token', '2 chats wait, 1 rule to approve.']);
   o = io();
   assert.equal(await C.main(['status'], { ...o, desk: fakeDesk({ up: false }), env: {} }), 1);
   assert.match(o.lines[0], /does not answer/);
@@ -101,14 +101,14 @@ test('link by QR: the code drawn here until the phone links; by --phone: the 8-c
   assert.equal(await C.main(['link', '--phone', 'call me'], { ...io(), call: c2, routes: ROUTES, env: {} }), 2);
 });
 
-test('a route Desk does not answer in this build says so and points to the page', async () => {
+test('a route Inbox does not answer in this build says so and points to the page', async () => {
   const o = io();
   assert.equal(await C.main(['unlink', 'n_shop1234'], { ...o, call: async () => assert.fail('not called'), routes: {}, env: {} }), 1);
-  assert.match(o.errs[0], /POST \/local\/unlink is not in this build of Desk's local routes yet: use Desk's page/);
+  assert.match(o.errs[0], /POST \/local\/unlink is not in this build of Inbox's local routes yet: use Inbox's page/);
   assert.equal(await C.main(['unlink', '../x'], { ...io(), routes: ROUTES, env: {} }), 2);
 });
 
-test('export: Desk\'s own file copied here (600), Desk\'s copy deleted; a file outside Desk\'s folder is not taken', async () => {
+test('export: Inbox\'s own file copied here (600), Inbox\'s copy deleted; a file outside Inbox\'s folder is not taken', async () => {
   const file = path.join(P.deskDataDir(), 'export.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, '{"contacts":[]}');
@@ -135,12 +135,12 @@ test('api-check: for a check only, the API allowed on the temporary address unti
   let o = io();
   assert.equal(await C.main(['api-check'], { ...o, call, routes: ROUTES, env: {} }), 0);
   assert.deepEqual(asked, [['POST /local/api-check', { on: true }]]);
-  assert.match(o.lines[0], /^For a check only: Connect the WhatsApp API is allowed on Desk's temporary address https:\/\/some-words\.trycloudflare\.com\.$/);
+  assert.match(o.lines[0], /^For a check only: Connect the WhatsApp API is allowed on Inbox's temporary address https:\/\/some-words\.trycloudflare\.com\.$/);
   assert.match(o.lines[1], /Meta's messages stop when that address changes/);
   assert.match(o.lines[1], /Real use needs the Custom public link/);
-  assert.match(o.lines[2], /^Once the Custom public link is set, paste the number's new callback address into Meta again \(Desk, Settings, Numbers, Callback address\)\.$/);
-  assert.match(o.lines[3], /ends by itself when Desk starts again or the address changes; hoprig desk api-check off ends it now/);
-  assert.doesNotMatch(o.lines.join('\n'), /Hoprig or Desk/, 'a restart of the dashboard alone keeps the allowance while the address stays');
+  assert.match(o.lines[2], /^Once the Custom public link is set, paste the number's new callback address into Meta again \(Inbox, Settings, Numbers, Callback address\)\.$/);
+  assert.match(o.lines[3], /ends by itself when Inbox starts again or the address changes; hoprig desk api-check off ends it now/);
+  assert.doesNotMatch(o.lines.join('\n'), /Hoprig or Inbox/, 'a restart of the dashboard alone keeps the allowance while the address stays');
   for (const [state, code, re] of [['off', 0, /needs the Custom public link again/], ['custom', 0, /needs nothing more/], ['none', 1, /no temporary address now/]]) {
     answer.state = state;
     o = io();

@@ -28,7 +28,25 @@
 // Customer text in these records is data: nothing in Desk runs it, and Tia sees it only inside a fence.
 import { checkShape, ShapeError } from './shape.mjs';
 
+// A transport of a further channel (channels/registry.mjs) keeps the same contract; its methods beyond the five are in
+// its channel file. It gets `poll` with its number: poll.every(run, { activeMs, idleMs }) for a network that must be
+// asked (poll.mjs), never a timer of its own.
+
+/** The two WhatsApp kinds; channels/registry.mjs lists every channel. */
 export const KINDS = ['qr', 'api'];
+
+/**
+ * What a channel allows. Pages and rules read these instead of testing the kind.
+ *   inbox          it has chats (false: it only publishes)
+ *   firstMessage   may a chat be started: never; by a person's press (capped); with an approved template; freely
+ *   window         ms after the contact's last message in which a reply may go; null: no window
+ *   templates, campaigns, groups, media, subject, publicThreads (comments and mentions), edit, publish (posts)
+ */
+export const CAPABILITIES = Object.freeze({
+  inbox: 'bool', firstMessage: 'enum:never|press|template|free', window: 'ms?', templates: 'bool', campaigns: 'bool', groups: 'bool',
+  media: 'bool', subject: 'bool', publicThreads: 'bool', edit: 'bool', publish: 'bool',
+});
+export const checkCapabilities = (c) => ({ window: null, ...checkShape(CAPABILITIES, c, 'capabilities') });
 export const EVENT_TYPES = ['message', 'history', 'status', 'group', 'link', 'linked', 'ended'];
 
 /** The records of the contract. Times are milliseconds since 1970. */
@@ -39,7 +57,8 @@ export const RECORDS = Object.freeze({
    * A chat on one number. `thread` is the chat's own id on that number (a jid on QR, the user id on the API). A direct
    * chat names the other side (`peer`); a group has a title and never a peer.
    */
-  ChatRef: { thread: 'ext', kind: 'enum:direct|group', peer: 'Identity?', title: 'string:300?' },
+  // `public`: a comment or mention thread; `peer` is who began it (he becomes a contact), `postRef` the post, `url` its page.
+  ChatRef: { thread: 'ext', kind: 'enum:direct|group|public', peer: 'Identity?', title: 'string:300?', postRef: 'ext?', url: 'string:2000?' },
   /** A message's media, not yet fetched: `ref` is the transport's own handle for media(ref). */
   Media: { type: 'string:120', size: 'int?', name: 'string:300?', ref: 'string:2000', sha256: 'string:100?' },
   /**
@@ -54,6 +73,9 @@ export const RECORDS = Object.freeze({
     at: 'ms',
     kind: 'enum:text|image|video|audio|document|sticker|location|contact|reaction|other',
     body: 'text?',
+    subject: 'string:1000?',
+    // Cleaned HTML of a mail: a page shows it only in a sandboxed frame.
+    html: 'html?',
     media: 'Media?',
     replyTo: 'ext?',
     extra: 'any?',
@@ -102,7 +124,7 @@ export const EVENTS = Object.freeze({
  * What send() takes: text, or one file (a path inside Desk's media folder, with the text as its caption), or an
  * approved template alone. `key` is the outbox's idempotency key: a retry with the same key sends nothing twice.
  */
-export const OUT_MESSAGE = Object.freeze({ key: 'string:100', body: 'text?', media: 'OutMedia?', replyTo: 'ext?', template: 'OutTemplate?' });
+export const OUT_MESSAGE = Object.freeze({ key: 'string:100', body: 'text?', subject: 'string:1000?', media: 'OutMedia?', replyTo: 'ext?', template: 'OutTemplate?' });
 export const OUT_RECORDS = Object.freeze({
   ...RECORDS,
   OutMedia: { path: 'string:4000', type: 'string:120', name: 'string:300?' },
@@ -145,6 +167,14 @@ export class SendError extends Error {
   }
 }
 
+/** A send whose answer was lost: it may have gone out, and with no idempotency key it is never tried again by itself. */
+export function unsureSend(message = 'Meta did not answer: look before sending it again') {
+  const e = new SendError('network', message);
+  e.retry = false;
+  e.unsure = true;
+  return e;
+}
+
 /** A checked copy of an event (strict: an unknown type or key is refused), or a ShapeError. */
 export function checkEvent(ev) {
   const type = ev && typeof ev === 'object' ? ev.type : undefined;
@@ -167,15 +197,15 @@ export function checkOut(message) {
 }
 
 /** A checked chat for send(): a thread and its kind. */
-export const checkSendChat = (chat) => checkShape({ thread: 'ext', kind: 'enum:direct|group' }, chat, 'chat');
+export const checkSendChat = (chat) => checkShape({ thread: 'ext', kind: 'enum:direct|group|public' }, chat, 'chat');
 
 /** Does `t` keep the contract (the methods its kind must have)? → the list of what is missing ([] when it does). */
-export function missingParts(t) {
+export function missingParts(t, methods = t?.kind === 'qr' ? ['pair', 'logout'] : t?.kind === 'api' ? ['templates'] : []) {
   if (!t || typeof t !== 'object') return ['a transport'];
   const out = [];
-  if (!KINDS.includes(t.kind)) out.push('kind');
+  if (typeof t.kind !== 'string' || !/^[a-z]{2,20}$/.test(t.kind)) out.push('kind');
   if (typeof t.number !== 'string') out.push('number');
   for (const m of ['start', 'stop', 'send', 'status', 'media']) if (typeof t[m] !== 'function') out.push(m);
-  for (const m of t.kind === 'qr' ? ['pair', 'logout'] : t.kind === 'api' ? ['templates'] : []) if (typeof t[m] !== 'function') out.push(m);
+  for (const m of methods) if (typeof t[m] !== 'function') out.push(m);
   return out;
 }

@@ -14,7 +14,7 @@ import { MACHINE_STATE, add, ago, api, btn, bytes, confirmSheet, fill, h, link, 
 import { errorBox, fold, groupHead, listRow, okBox, panel } from './shell.js';
 import { startSetup } from './setupjob.js';
 import { busy, cmdLine } from './joinlink.js';
-import { addonJob as gatewayJob, jobPart, placeBeside, updateQuestion, versionWords } from './gatewayacts.js';
+import { addonJob as gatewayJob, firstBox, jobPart, placeBeside, said, updateQuestion, versionWords } from './gatewayacts.js';
 import { claudeLoginButton } from './claudelogin.js';
 import { newestOf, pendingOf, updateLine } from './updates.js';
 
@@ -68,15 +68,6 @@ export function typedFix(c) {
 export function fixText(c, computer) {
   const runs = c.commands && c.commands.length ? c.commands.join(' · ') : c.fix || 'the setup of that part';
   return `${c.admin ? `This needs administrator rights on ${computer}. ` : ''}It runs on ${computer}: ${runs}`;
-}
-
-/** What a gateway's press did, in its own lines ("Stopped Relay's service. Stopped the copy …"), else `plain`. */
-export const said = (r, plain) => (r && Array.isArray(r.lines) && r.lines.length ? `${r.lines.join('. ')}.` : plain);
-
-/** A start's first lines, shown once (a first password among them): never again after this page shows them. */
-export function firstBox(lines) {
-  if (!Array.isArray(lines) || !lines.length) return null;
-  return h('div.cp-first', h('p.hint', 'What it printed as it started, shown this once: copy a first password now. Hoprig keeps none of it.'), h('pre.output', lines.join('\n')));
 }
 
 /**

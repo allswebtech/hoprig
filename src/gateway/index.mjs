@@ -37,6 +37,7 @@ import crypto from 'node:crypto';
 import { allAddons } from '../addons/index.mjs';
 import { listening } from '../addons/localgateway.mjs';
 import { loadConfig } from '../config.mjs';
+import { presentedKey } from '../hubprov/localkeys.mjs';
 import { callJson } from '../machines/relay.mjs';
 import { dashboardUrl, slug } from '../machines/names.mjs';
 import { tokenIdOf } from '../machines/index.mjs';
@@ -79,14 +80,6 @@ export function unsafePath(path) {
     s = next;
   }
   return true; // still changing after several decodings: no API path looks like that
-}
-
-/** The gateway key an API client sends: as a bearer token (ANTHROPIC_AUTH_TOKEN) or as x-api-key (ANTHROPIC_API_KEY). */
-export function presentedKey(req) {
-  const m = /^Bearer\s+(\S+)\s*$/i.exec(String(req.headers.authorization || ''));
-  if (m) return m[1];
-  const x = req.headers['x-api-key'];
-  return typeof x === 'string' && x ? x.trim() : null;
 }
 
 // Read from a provider's address and key alone (remoteuse.mjs, which a session's start also asks).

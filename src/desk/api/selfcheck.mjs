@@ -20,12 +20,12 @@ export const PROVE_TIMEOUT_MS = 15_000;
  * → { url, kind, why }: url null with a plain why when there is none to give Meta.
  */
 export function callbackFor(address, number, { allowTemporary = false, allowHttp = false } = {}) {
-  if (typeof number !== 'string' || !NUMBER_ID.test(number)) throw new Error('not a Desk number id');
+  if (typeof number !== 'string' || !NUMBER_ID.test(number)) throw new Error('not an Inbox number id');
   const kind = address && typeof address.kind === 'string' ? address.kind : 'none';
   const none = (why) => ({ url: null, kind, why });
-  if (kind === 'none' || !address?.url) return none('Desk has no public link: set up the Custom public link first');
+  if (kind === 'none' || !address?.url) return none('Inbox has no public link: set up the Custom public link first');
   if (kind === 'temporary' && !allowTemporary) return none('Meta needs a fixed address: set up the Custom public link (the temporary one changes at every start)');
-  if (kind !== 'custom' && kind !== 'temporary') return none('Desk has no public link');
+  if (kind !== 'custom' && kind !== 'temporary') return none('Inbox has no public link');
   let u;
   try {
     u = new URL(address.url);
@@ -45,12 +45,12 @@ export async function proveAddress({ url, verifyToken, fetch = globalThis.fetch,
   u.searchParams.set('hub.challenge', challenge);
   let res;
   try {
-    res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'Hoprig Desk self-check' } });
+    res = await fetch(u, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'Hoprig Inbox self-check' } });
   } catch {
     return { ok: false, at: now(), why: 'the public link could not be reached' };
   }
   const text = (await res.text().catch(() => '')).slice(0, 300);
   if (res.status !== 200) return { ok: false, at: now(), why: `the public link answered ${res.status}` };
-  if (text !== challenge) return { ok: false, at: now(), why: 'the public link answers, but not Desk' };
+  if (text !== challenge) return { ok: false, at: now(), why: 'the public link answers, but not Inbox' };
   return { ok: true, at: now(), why: null };
 }

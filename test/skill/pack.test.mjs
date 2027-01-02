@@ -20,7 +20,7 @@ const NEVER = /(^|\/)(test|tests|__tests__|fixtures|node_modules|dist|_site|cove
 // Tia's eval ships with the package: "Improve Tia" runs it from an installed Hoprig, which has no git checkout.
 // Exactly these files under test/ (the runner, its cases, its fake dashboard), never a test file.
 const EVAL = [
-  'test/assistant/eval/baseline.json', 'test/assistant/eval/candidate.mjs', 'test/assistant/eval/cases.mjs', 'test/assistant/eval/gate.mjs', 'test/assistant/eval/lines.mjs',
+  'test/assistant/eval/baseline.json', 'test/assistant/eval/candidate.mjs', 'test/assistant/eval/cases.mjs', 'test/assistant/eval/forget.mjs', 'test/assistant/eval/forwarded.mjs', 'test/assistant/eval/gate.mjs', 'test/assistant/eval/lines.mjs',
   'test/assistant/eval/mcp-candidate.mjs', 'test/assistant/eval/run.mjs', 'test/assistant/fake-dashboard.mjs', 'test/assistant/fake-work.mjs',
 ];
 

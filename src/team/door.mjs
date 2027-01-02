@@ -372,8 +372,8 @@ export function teamDoor(o = {}) {
 
 /** Desk's closed kinds: what a person gets, each with Desk's link and nothing of a customer. */
 export const DESK_WORDS = Object.freeze({
-  'chat-given': (link) => `A chat in Desk is given to you. Open it here: ${link}`,
-  'signin-link': (link) => `Your sign-in link for Desk. It works once, within 10 minutes: ${link}`,
+  'chat-given': (link) => `A chat in Inbox is given to you. Open it here: ${link}`,
+  'signin-link': (link) => `Your sign-in link for Inbox. It works once, within 10 minutes: ${link}`,
 });
 /** At most this many tells a person an hour, whatever Desk asks (a Desk gone wrong cannot flood a chat). */
 export const DESK_TELLS_PER_HOUR = 30;
@@ -414,7 +414,7 @@ export async function tellPerson({ person, kind, link } = {}, { origin, fetch, b
   try {
     await botApi(bot.token, { fetch, base }).sendMessage(p.chat.id, DESK_WORDS[kind](href));
   } catch (e) {
-    log(`team chat: Desk's ${kind} was not sent to ${p.id} (${e.message})`);
+    log(`team chat: Inbox's ${kind} was not sent to ${p.id} (${e.message})`);
     return { state: 'refused' };
   }
   deskTold.set(p.id, [...recent, now]);

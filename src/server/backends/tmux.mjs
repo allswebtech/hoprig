@@ -3,7 +3,9 @@
 // shows the same sessions; a socket name (tmux -L) keeps it separate, which the tests rely on.
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
+import net from 'node:net';
 import os from 'node:os';
+import path from 'node:path';
 import { startInTurn } from '../../oneturn.mjs';
 import { system } from '../../procid.mjs';
 import { ptySpawn } from './nodepty.mjs';
@@ -174,6 +176,21 @@ export class TmuxBackend {
     }).catch(reject));
   }
 
+  // tmux leaves its socket file behind when its server ends. A socket nobody listens on says there is no session,
+  // without starting tmux. Anything else (a server, no file, another system) is tmux's own to answer.
+  #noServer() {
+    if (!process.getuid) return false;
+    const file = path.join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, this.socket || 'default');
+    return new Promise((resolve) => {
+      const probe = net.connect(file);
+      probe.once('connect', () => {
+        probe.destroy();
+        resolve(false);
+      });
+      probe.once('error', (e) => resolve(e.code === 'ECONNREFUSED'));
+    });
+  }
+
   // `fresh`: tmux is asked now (whether a session just ended by itself, which no command of ours changed).
   async list({ fresh = false } = {}) {
     const l = this.listed;
@@ -181,7 +198,7 @@ export class TmuxBackend {
     const gen = this.gen;
     let panes;
     try {
-      panes = parsePanes(await this.run(['list-panes', '-a', '-F', PANE_FORMAT]));
+      panes = (await this.#noServer()) ? [] : parsePanes(await this.run(['list-panes', '-a', '-F', PANE_FORMAT]));
     } catch (e) {
       if (!e.noServer) throw e;
       panes = [];

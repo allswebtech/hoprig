@@ -2,7 +2,7 @@
 // imports on purpose (but the tiny replacefile.mjs): the hook (hook.mjs) is started by Claude Code many times per
 // session, and every module it loads is time Claude waits.
 import fs from 'node:fs';
-import { patiently, replaceFile } from './replacefile.mjs';
+import { patiently, replaceFile, writeTmp } from './replacefile.mjs';
 
 // On Windows a file that another program holds open for a moment (a virus scan of a file just written, a reader at the
 // instant of a replace) refuses to be read or replaced with EPERM, EACCES or EBUSY until it lets go: such a step is
@@ -20,7 +20,7 @@ export function readRun(file, { platform = process.platform } = {}) {
 /** Replace the record in one step (a reader never sees half a file). `platform`: for the tests. */
 export function writeRun(file, run, { platform = process.platform } = {}) {
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(run) + '\n', { mode: 0o600 });
+  writeTmp(tmp, JSON.stringify(run) + '\n', { mode: 0o600 });
   replaceFile(tmp, file, { platform });
 }
 

@@ -3,7 +3,8 @@
 // message is the outbox's (src/desk/outbox.mjs), with the rule for the echo of the send that came first.
 //
 //   replies only   a QR number writes only within 24 hours of the contact's last message in that chat (WhatsApp's
-//                  Terms name auto-messaging), in a group too: never a first message
+//                  Terms name auto-messaging), in a group too. The one exception: a first message a person pressed,
+//                  to one person who never wrote, with the caps of features/grow.mjs
 //   pace           typing is shown before every send (2 to 5 s for a rule, about a second for a person), sends of one
 //                  number go one after the other, and a number sends at most PER_HOUR.rule rule answers and
 //                  PER_HOUR.all messages in all in any 60 minutes (WhatsApp's Terms name auto-messaging; Baileys'

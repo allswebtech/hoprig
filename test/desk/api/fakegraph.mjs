@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import * as F from './fixtures/meta.mjs';
 
-const V = '/v25.0';
+const V = '/v27.0';
 const DAY = 24 * 60 * 60;
 
 export const TEMPLATES = [

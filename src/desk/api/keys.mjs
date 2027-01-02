@@ -64,8 +64,3 @@ export function readApiKeys(id) {
     return null;
   }
 }
-
-/** Forget number `id`'s keys (Remove an API number). */
-export function removeApiKeys(id) {
-  fs.rmSync(apiKeyFile(id), { force: true });
-}

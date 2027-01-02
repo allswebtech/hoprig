@@ -71,27 +71,27 @@ test('a refused fallback name gets a combo line and a MODELS line that names a s
   assert.equal(gap.why, 'what claude-opus-5-5 falls back to');
   assert.match(gap.said, /^Ambiguous model 'claude-opus-5'/);
   assert.equal(gap.mend.combo, 'Add a combo named "claude-opus-5" at the gateway');
-  assert.equal(gap.mend.models, 'MODELS=claude-opus-5=claude-opus-5-5');
+  assert.equal(gap.mend.models, 'MODELS=claude-opus-5=claude-opus-5-6');
   assert.equal(res.picture.verdict, 'refused');
-  assert.equal(res.picture.mend.line, 'At the gateway, let claude-opus-5-5 take pictures, or send its pictures to a model that does');
-  assert.doesNotMatch(res.picture.mend.line, /combo named "claude-opus-5-5"/, 'no combo named like a model the gateway serves');
-  assert.deepEqual(gapsOf(res).map((g) => g.name), ['claude-opus-5', 'claude-opus-5-5']);
+  assert.equal(res.picture.mend.line, 'At the gateway, let claude-opus-5-6 take pictures, or send its pictures to a model that does');
+  assert.doesNotMatch(res.picture.mend.line, /combo named "claude-opus-5-6"/, 'no combo named like a model the gateway serves');
+  assert.deepEqual(gapsOf(res).map((g) => g.name), ['claude-opus-5', 'claude-opus-5-6']);
   // The mend keeps the profile's own rules after the new one.
   const mapped = await runCheck(profile(r.url, { models: 'relay-x=relay-y' }), played);
-  assert.equal(mapped.rows.find((x) => x.sends === 'claude-opus-5').mend.models, 'MODELS=claude-opus-5=claude-opus-5-5,relay-x=relay-y');
+  assert.equal(mapped.rows.find((x) => x.sends === 'claude-opus-5').mend.models, 'MODELS=claude-opus-5=claude-opus-5-6,relay-x=relay-y');
 });
 
 test('TRouteAI 1.1.0 words: a name no combo serves is not served with its combo line; a combo that cannot see is a refused picture', async (t) => {
-  const r = await relay(t, { served: new Set(['claude-opus-5-5']), gateway: true });
+  const r = await relay(t, { served: new Set(['claude-opus-5-6']), gateway: true });
   const res = await runCheck(profile(r.url), played);
-  assert.equal(res.rows.find((x) => x.sends === 'claude-opus-5-5').verdict, 'served');
+  assert.equal(res.rows.find((x) => x.sends === 'claude-opus-5-6').verdict, 'served');
   const gap = res.rows.find((x) => x.sends === 'claude-sonnet-5-5');
   assert.deepEqual([gap.verdict, gap.status], ['refused', 404]);
   assert.match(gap.said, /^Model not found: no combo or account serves 'claude-sonnet-5-5'/);
   assert.equal(gap.mend.combo, 'Add a combo named "claude-sonnet-5-5" at the gateway');
   assert.equal(res.endpoint, null, 'words that name each model are no endpoint fault');
   assert.equal(res.picture.verdict, 'refused');
-  assert.equal(res.picture.mend.line, 'At the gateway, let claude-opus-5-5 take pictures, or send its pictures to a model that does');
+  assert.equal(res.picture.mend.line, 'At the gateway, let claude-opus-5-6 take pictures, or send its pictures to a model that does');
 });
 
 test('no key, token or e-mail address is kept, returned or written', async (t) => {
@@ -231,7 +231,7 @@ test('the MODELS mend sends every name the tool falls back to away from the refu
   const bare = { ...p, models: 'relay-x=relay-y' };
   const r2 = checkPlan(bare, { version: TOOL_VERSION }).names.map((r) => ({ ...r, verdict: r.sends === 'claude-opus-4-8' ? 'refused' : 'served' }));
   mends(bare, r2, null);
-  assert.equal(r2.find((r) => r.sends === 'claude-opus-4-8').mend.models, 'MODELS=claude-opus-4-8=claude-opus-5-5,relay-x=relay-y');
+  assert.equal(r2.find((r) => r.sends === 'claude-opus-4-8').mend.models, 'MODELS=claude-opus-4-8=claude-opus-5-6,relay-x=relay-y');
   // Only the profile's own model variable sends it: MODELS does not rename that one, so no MODELS line.
   const own = { ...p, models: '', env: { ...p.env, ANTHROPIC_MODEL: 'relay-old' } };
   const r3 = checkPlan(own, { version: TOOL_VERSION }).names.map((r) => ({ ...r, verdict: r.sends === 'relay-old' ? 'refused' : 'served' }));
@@ -249,7 +249,7 @@ test('no MODELS line where the installed Claude Code takes no map: it would chan
     assert.equal(gap.mend.line, 'Add a combo named "claude-opus-5" at the gateway');
   }
   const now = await runCheck(profile(r.url), { version: TOOL_VERSION });
-  assert.equal(now.rows.find((x) => x.sends === 'claude-opus-5').mend.models, 'MODELS=claude-opus-5=claude-opus-5-5');
+  assert.equal(now.rows.find((x) => x.sends === 'claude-opus-5').mend.models, 'MODELS=claude-opus-5=claude-opus-5-6');
 });
 
 test("with no MODELS, a name the owner's own settings map is asked as his settings send it", async (t) => {
@@ -291,7 +291,7 @@ test("a name the owner's own settings send gets no MODELS line: his entry wins, 
   // A profile rule that also leads there is still mended by a line: only the owner's own names are left out of it.
   const both = { ...p, models: 'claude-opus-4-8=relay-old,claude-sonnet-5=relay-large' };
   const res2 = await runCheck(both, { version: TOOL_VERSION });
-  assert.equal(res2.rows.find((x) => x.sends === 'relay-old').mend.models, 'MODELS=claude-opus-4-8=claude-opus-5-5,claude-sonnet-5=relay-large');
+  assert.equal(res2.rows.find((x) => x.sends === 'relay-old').mend.models, 'MODELS=claude-opus-4-8=claude-opus-5-6,claude-sonnet-5=relay-large');
 });
 
 test('every name refused with words that name the model: each one is a gap with its mend, not one endpoint problem', async (t) => {

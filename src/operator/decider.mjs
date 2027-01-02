@@ -11,10 +11,13 @@
 import { autoLeftOut, chooseAccount, resolveTia, tiaRaw } from '../assistant/tia.mjs';
 import { claudeTurn } from '../skillhub/learnlook.mjs';
 import { CHEAPEST } from '../skillhub/learnset.mjs';
+import { redact } from '../assistant/secrets.mjs';
+import { MODEL_FAULT } from '../providers/table.mjs';
+import { detectLimit } from '../server/limits.mjs';
 import { readOperator, ruleFor, ruleOn } from './rules.mjs';
 import { ASK, MISSION_KINDS, TABLE_KINDS, offeredSteps } from './decide-table.mjs';
 import { engineOwns } from '../mission/seam.mjs';
-import { SYSTEM, itemPrompt, parseDecision } from './decide-prompt.mjs';
+import { SYSTEM, itemPrompt, maskPaths, parseDecision } from './decide-prompt.mjs';
 import { CALL_TOKENS, TICK_LINE, decideStore, heldBy, heldUntil, mayEndFor, noteFor, readDecide, runs, used } from './decide-store.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -141,10 +144,20 @@ export function callFault(r) {
   if (status === '429') return 'the provider answered 429: it is at its limit';
   if (status === '529' || /overloaded/i.test(e)) return `the provider answered ${status || 529}: it is overloaded`;
   if (status === '401' || status === '403' || /invalid api key|authentication|oauth token|not logged in|\/login/i.test(e)) return 'the provider refused the sign-in';
+  // The same readers as the rest of Hoprig, behind the words Claude Code's turn puts in front (learnlook.mjs).
+  const said = e.replace(/^the model turn ended \([^)]*\) without an answer: /, '');
+  if (detectLimit(said) || /usage limit|limit reached/i.test(said)) return 'the provider is at its usage limit';
+  if (MODEL_FAULT.test(said)) return 'the provider does not serve the model';
   if (status) return `the provider answered ${status}`;
   if (/ENOENT|EACCES|spawn/.test(e)) return 'Claude Code could not start';
   return 'the call failed';
 }
+
+/**
+ * A failed call's own text for the dashboard's log only (never a row, a card or the record): secret shapes, long runs
+ * (a key of any other shape) and paths masked, cut short.
+ */
+export const faultText = (r) => maskPaths(redact(String(r?.error || 'no reason given')).replace(/[A-Za-z0-9_+=-]{24,}/g, '***').replace(/[^\s@<>\[\]]+@[\w-]+\.[\w.-]+/g, '***')).replace(/\s+/g, ' ').trim().slice(0, 200);
 
 /** A paid call: its hold taken now (→ { id }), or why not (→ { no }). Called right before the call starts. */
 function holdCall(c, what) {
@@ -159,11 +172,14 @@ export function decider({ ctx, rx, dir, now = Date.now, accounts, asks, turn = c
   // A call that throws (claudeTurn makes its empty folder before the model starts: a full temporary folder throws there)
   // is a failed call like any other: counted, told once, not asked again on every tick.
   const callTurn = async (a) => {
+    let r;
     try {
-      return await turn(a);
+      r = await turn(a);
     } catch (e) {
-      return { ok: false, text: '', usd: 0, tokens: 0, error: String((e && e.message) || e) };
+      r = { ok: false, text: '', usd: 0, tokens: 0, error: String((e && e.message) || e) };
     }
+    if (!r?.ok) console.error(`operator: a decision call failed (${callFault(r)}): ${faultText(r)}`);
+    return r;
   };
   // The call in flight, written right before it starts and taken out when it comes back: <operator>/decide-flight.json,
   // { <item id>: { at, rev, kind, subject, pid, hold } }. One left by a process that no longer runs was cut by a stop or

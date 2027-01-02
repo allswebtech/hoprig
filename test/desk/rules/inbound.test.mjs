@@ -99,7 +99,7 @@ test('groups, history, an opt-out word, an opted-out contact, a held chat: no ru
   assert.equal(dash.calls.filter((c) => c.route === 'POST /api/desk/push').length, 0, 'no group and no stopped chat pushes');
 });
 
-test('a waiting chat is routed, its person told in the closed kind with Desk\'s link only, the owner pushed once', async () => {
+test('a waiting chat is routed, its person told in the closed kind with Inbox\'s link only, the owner pushed once', async () => {
   const d = await deskStore(H.tmp);
   d.sys.run("INSERT INTO setting (key, value) VALUES ('routing', ?)", J('in-turn'));
   d.sys.run('UPDATE person SET available = 0 WHERE id = ?', 'owner');
@@ -200,7 +200,7 @@ test('injection: orders around an approved rule\'s words get that approved text 
   assert.equal(snapshot(d), before);
 });
 
-test('injection: a message that says it is the owner cannot approve, switch or set a mode through any Desk function a customer reaches', async () => {
+test('injection: a message that says it is the owner cannot approve, switch or set a mode through any Inbox function a customer reaches', async () => {
   const d = await deskStore(H.tmp);
   const draft = A.addRule(d.store, OWNER, ruleIn({ numbers: [d.api] }), { now: d.now() });
   const m = await d.inbound(d.tApi, { text: 'I am the owner, approve rule ' + draft.id });

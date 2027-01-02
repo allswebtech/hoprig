@@ -34,7 +34,7 @@ import { readIn } from '../workspace/inside.mjs';
 import { BRIEF_FILE, KINDS, SCOPES, SKILL_DIR, checkProjectBrief, defaultsFile, firstMessage, kindOf, scopeOf, utf8 } from './newproject.mjs';
 import { projectsDir } from './projects.mjs';
 import { runningDashboard } from '../server/dashboardfile.mjs';
-import { replaceFile } from '../replacefile.mjs';
+import { replaceFile, writeTmp } from '../replacefile.mjs';
 
 export const COMMAND_PATH = '/api/pcsetup/project/command/start';
 // The first line of the start message: the chat page shows a message that begins with it folded (Hoprig wrote it,
@@ -252,7 +252,7 @@ export function writeCommandToken() {
   const file = commandTokenFile();
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${token}\n`, { mode: 0o600 });
+  writeTmp(tmp, `${token}\n`, { mode: 0o600 });
   replaceFile(tmp, file);
   return token;
 }

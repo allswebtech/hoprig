@@ -131,11 +131,11 @@ test('the fixtures: no view before live has an address, an open link or a code; 
   for (const n of V.NEED_KINDS) assert.equal(V.NEED_VIEWS[n].needs[0].kind, n);
 });
 
-test('the set-up server lists set_up alone, the same bytes, until HOPRIG_SETUP_TOOLS names preview', () => {
+test('the set-up server lists set_up and config alone, the same bytes, until HOPRIG_SETUP_TOOLS names preview', () => {
   assert.equal(setupCatalog({}), SETUP_CATALOG);
   assert.equal(setupCatalog({ HOPRIG_SETUP_TOOLS: 'something-else' }), SETUP_CATALOG);
   const both = setupCatalog({ HOPRIG_SETUP_TOOLS: 'set_up,preview' });
-  assert.deepEqual(JSON.parse(both.toolsJson).map((t) => t.name), ['set_up', 'preview']);
+  assert.deepEqual(JSON.parse(both.toolsJson).map((t) => t.name), ['set_up', 'config', 'preview']);
   assert.ok(both.has('preview') && both.has('set_up'));
   const alone = setupCatalog({ HOPRIG_SETUP_TOOLS: 'preview' });
   assert.deepEqual(JSON.parse(alone.toolsJson).map((t) => t.name), ['preview']);

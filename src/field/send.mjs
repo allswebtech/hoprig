@@ -88,13 +88,3 @@ export function dontSend(id) {
     return s;
   });
 }
-
-/** After a report is made: with "always", it goes (and what was kept goes with it). Never throws. */
-export async function afterReport(r, o = {}) {
-  try {
-    if (sendChoice() === 'always') return await sendReports([r.id], o);
-  } catch {
-    /* a send never fails the work */
-  }
-  return [];
-}

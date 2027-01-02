@@ -3,6 +3,7 @@
 //   'string'        a string of at most 4,000 characters, no control character but tab and newline
 //   'string:N'      the same, at most N characters
 //   'text'          a message body: at most 65,536 characters, any character but NUL
+//   'html'          a mail's cleaned HTML: at most 524,288 characters, any character but NUL
 //   'id'            Desk's own id of a row (`<prefix>_<letters, digits, _ or ->`), at most 64 characters
 //   'ext'           an id another system gave (a WhatsApp id, a thread): printable, no space, at most 256 characters
 //   'phone'         digits only, with the country code, 6 to 15 of them
@@ -46,8 +47,11 @@ function checkWord(word, v, where, records) {
       if (v.length > 65536) throw new ShapeError(where, 'longer than 65536 characters');
       if (v.includes('\u0000')) throw new ShapeError(where, 'a NUL character');
       return v;
+    case 'html':
+      if (typeof v !== 'string' || v.length > 524_288 || v.includes('\u0000')) throw new ShapeError(where, 'not HTML Inbox takes');
+      return v;
     case 'id':
-      if (typeof v !== 'string' || !/^[a-z]{1,8}_[A-Za-z0-9_-]{4,55}$/.test(v)) throw new ShapeError(where, 'not a Desk id');
+      if (typeof v !== 'string' || !/^[a-z]{1,8}_[A-Za-z0-9_-]{4,55}$/.test(v)) throw new ShapeError(where, 'not an Inbox id');
       return v;
     case 'ext':
       if (typeof v !== 'string' || !/^[\x21-\x7e]{1,256}$/.test(v)) throw new ShapeError(where, 'not an outside id');

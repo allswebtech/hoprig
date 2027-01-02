@@ -94,9 +94,10 @@ It runs once by itself when a gateway provider is made through the product (on P
 gateway), in the background. After that only your press sends anything: a look of the Operator, the dashboard's tick, a
 page view or a change to the provider never does. A sign-in has no endpoint of its own and is never checked.
 
-When a new Claude Code changes its aliases or fallbacks, read them again from its model data (`aliases` and each
-model's `fallback_3p`) and from what it sends for `--model opus`, `sonnet`, `haiku` and `fable`, and update
-`names.mjs` with the version.
+When a new Claude Code changes its aliases or fallbacks, read what it sends for `--model opus`, `sonnet`, `haiku`
+and `fable` from a stand-in endpoint that refuses every request (it then walks its first fallbacks), and the rest of
+each chain from its model data (`aliases` and each model's `fallback_3p`) where the program still holds that as text.
+Update `names.mjs` with the version.
 
 ## TRouteAI, the gateway that comes with Hoprig
 

@@ -369,6 +369,9 @@ provider, model and effort chosen, and a **time limit** (default 30 minutes, 1 t
   programs or services on the computer from the copy. The project's copy is never removed while a git worktree is
   still inside it (Remove the branch too): it stays, and the answer says why. Commits and files are counted per repository. A run time with `--folder
   code/<name>` works in a copy of that one repository instead.
+- **When a run ends, its copy loses what an install or a build makes again**: the `node_modules` and `.next` folders
+  that git ignores, holds no file of and that stand beside a `package.json`. Whoever goes on in that copy installs them
+  again.
 - It runs in the permission mode its schedule names, by default **the one that asks**: with nobody there, a step that
   needs an OK is refused and the result says which. A schedule's own run whose step was refused ends as **Stopped**, not
   Done (its badge: "Stopped: a step needed your OK"), and its result says where to allow it: "To allow such a step, change "What it may do without asking" on the

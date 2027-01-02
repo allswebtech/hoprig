@@ -25,6 +25,7 @@ import { NEVER_CLASSES, loadActs, rowAnswer, sourcePattern } from './acts.mjs';
 import { actRows, callOf, catalogRoutes, isReadRoute, methodOf, rowById, urlOf } from './catalog.mjs';
 import { INVERSE, inverseOf } from './inverse.mjs';
 import { herArgs } from './herbody.mjs';
+import { CHECK_ONLY, setBody } from './provideracts.mjs';
 import { cardComputer, confirmedCard, lookRunning } from './confirmed.mjs';
 import { splitArgs } from './actsrun.mjs';
 
@@ -35,31 +36,37 @@ const r = (source, path, tool, body = null, card = null, cardTools = ['manage_co
 
 /** Keys of POST /api/settings her tools may send (hoprig_act change-setting, auto-mode, auto-order). */
 const SETTINGS_KEYS = {
-  server: ['quickActions', 'roots', 'publicUrl', 'uploadMaxMB', 'uploadsDir'],
-  autoSwitch: ['enabled', 'order', 'returnToPreferred', 'prompt', 'cooldownMinutes'],
-  // permissionMode, lead, others and helpers only unchanged (see settingsBody): change_setting sends the whole set it read.
+  server: ['quickActions', 'roots', 'publicUrl', 'uploadMaxMB', 'uploadsDir', 'getStartedDismissed'],
+  autoSwitch: ['enabled', 'order', 'returnToPreferred', 'prompt', 'cooldownMinutes', 'mode', 'backWhen', 'payPerUse', 'carryRestart'],
+  // permissionMode only unchanged; lead, others, helpers and payPerUse change only on his card (see settingsBody).
   sessionDefaults: ['model', 'effort', 'permissionMode', 'lead', 'others', 'helpers'],
 };
 const AUTOMATION_SECTIONS = { paused: true, queue: ['enabled'], schedules: ['enabled'], restore: ['enabled'], retry: ['enabled'], idle: ['shells', 'gateway'], updates: ['claude'], workspace: ['map', 'commitMap', 'sync', 'push', 'everyHours'] };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
+// The switches of the settings' top level she may change.
+const SETTINGS_SWITCHES = ['chatSetup', 'sessionTitles'];
+
 // Session defaults of the owner's that she may only carry along unchanged (change_setting sends the whole set it read).
 const OWNERS_DEFAULTS = ['permissionMode', 'lead', 'others', 'helpers'];
 const carries = (b) => isObj(b) && isObj(b.sessionDefaults) && OWNERS_DEFAULTS.some((k) => k in b.sessionDefaults);
 
 /**
- * POST /api/settings: only her keys; the permission mode, Lead and its ticks of new sessions may be carried along, never
- * changed. They are compared with the settings of the computer the request goes to: this one's config, or for
+ * POST /api/settings: only her keys; the permission mode of new sessions may be carried along, never changed; what is
+ * money (Lead and its ticks of new sessions, pay-per-use providers) changes only on a card of hoprig_act he confirmed. They are compared with the settings of the computer the request goes to: this one's config, or for
  * "/m/<computer>" what that computer answered just now (ctx.settingsOf, filled by gatedDispatch). Unknown: refused.
  */
 function settingsBody(b, ctx, computer) {
   if (!isObj(b)) return 'the body must be an object';
+  const onCard = confirmedCard()?.tool === 'hoprig_act';
   for (const [top, v] of Object.entries(b)) {
+    if (SETTINGS_SWITCHES.includes(top) && typeof v === 'boolean') continue;
     const allowed = SETTINGS_KEYS[top];
     if (!allowed) return `"${top}" is the owner's setting`;
     if (!isObj(v)) return `"${top}" must be an object`;
     for (const k of Object.keys(v)) if (!allowed.includes(k)) return `"${top}.${k}" is the owner's setting`;
+    if (top === 'autoSwitch' && 'payPerUse' in v && !onCard) return '"autoSwitch.payPerUse" is money: it changes only on his card';
   }
   if (!carries(b)) return null;
   const there = computer ? (ctx.settingsOf ? ctx.settingsOf(computer) : null) : ctx.config();
@@ -67,12 +74,15 @@ function settingsBody(b, ctx, computer) {
   const cur = there.sessionDefaults || {};
   if ('permissionMode' in b.sessionDefaults && b.sessionDefaults.permissionMode !== cur.permissionMode) return 'the permission mode of new sessions is the owner\'s setting';
   // "Lead model" and its ticks for new sessions are the owner's: carried along as they are, never changed.
-  for (const k of ['lead', 'others', 'helpers']) {
+  for (const k of onCard ? [] : ['lead', 'others', 'helpers']) {
     if (!(k in b.sessionDefaults)) continue;
     if (JSON.stringify(b.sessionDefaults[k] ?? null) !== JSON.stringify(cur[k] ?? null)) return `"sessionDefaults.${k}" is the owner's setting`;
   }
   return null;
 }
+
+/** Two bodies of plain values alike, whatever the order of their keys. */
+const same = (x, y) => (x === y ? true : isObj(x) && isObj(y) ? Object.keys(x).length === Object.keys(y).length && Object.keys(x).every((k) => same(x[k], y[k])) : JSON.stringify(x) === JSON.stringify(y));
 
 /** POST /api/automation/settings: rules and pause; a Claude Code update rule may only tell, never install. */
 function automationBody(b) {
@@ -278,6 +288,15 @@ const WIRES = [
   r('POST /api/skills/learned/<id>/(install|discard|undo)', '/api/skills/learned/[0-9a-f]{24}/install', 'manage_skills learned_install', learnedBody),
   r('POST /api/skills/learned/<id>/(install|discard|undo)', '/api/skills/learned/[0-9a-f]{24}/discard', 'manage_skills learned_discard', learnedBody),
   r('POST /api/skills/learned/<id>/(install|discard|undo)', '/api/skills/learned/[0-9a-f]{24}/undo', 'manage_skills learned_undo', learnedBody),
+  // A provider's model, map and check, and a gateway's combos: money, so only as the act of a card he confirmed for
+  // exactly that provider and those values (provideracts.mjs). A gateway's combos are read without one (names and models:
+  // the card of a removal is made from them).
+  r('GET /api/providers/<id>/health', `/api/providers/${SEG}/health`, 'hoprig_act provider-set, provider-check'),
+  r('POST /api/providers/<id>/set', `/api/providers/${SEG}/set`, 'hoprig_act provider-set, provider-check', onlyKeys(['label', 'model', 'smallModel', 'models', 'mapOn', 'check']), (c, p, b) => p === `/api/providers/${c.input.item}/set`
+    && ((c.input.act === 'provider-set' && same(b, setBody(c.input.value))) || (c.input.act === 'provider-check' && same(b, CHECK_ONLY))), ['hoprig_act']),
+  r('GET /api/gatewayhost/<id>/combos', `/api/gatewayhost/${SEG}/combos`, 'hoprig_act gateway-combo', (b, ctx, computer) => (computer ? 'a gateway\'s combos are read on this computer only' : null)),
+  r('POST /api/gatewayhost/<id>/combos/make', `/api/gatewayhost/${SEG}/combos/make`, 'hoprig_act gateway-combo', onlyKeys(['confirm', 'name', 'models']), (c, p, b) => c.input.act === 'gateway-combo' && !c.input.value.remove && p === `/api/gatewayhost/${c.input.item}/combos/make` && b.name === c.input.value.name && same(b.models, c.input.value.models), ['hoprig_act']),
+  r('POST /api/gatewayhost/<id>/combos/<id>/remove', `/api/gatewayhost/${SEG}/combos/${SEG}/remove`, 'hoprig_act gateway-combo', onlyKeys(['confirm']), (c, p) => c.input.act === 'gateway-combo' && c.input.value.remove === true && p.startsWith(`/api/gatewayhost/${c.input.item}/combos/`), ['hoprig_act']),
   r('POST /api/skillhub/settings', '/api/skillhub/settings', 'hoprig_act change-setting skills_weekly_check'),
   r('GET /api/settings', '/api/settings', 'get_computer_status (settings), hoprig_act change-setting'),
   r('POST /api/settings', '/api/settings', 'hoprig_act change-setting, auto-mode, auto-order', settingsBody),

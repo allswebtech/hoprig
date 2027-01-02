@@ -11,7 +11,7 @@ import path from 'node:path';
 import { getAutoSwitch } from '../autoswitch.mjs';
 import { mcpFile, stateDir } from '../paths.mjs';
 import { listProfiles, publicProfile, readProfile } from '../profiles.mjs';
-import { runningDashboard } from '../server/dashboardfile.mjs';
+import { ownAddress } from '../server/dashboardfile.mjs';
 import { readSettings } from '../automation/settings.mjs';
 import { resolveTia, tiaRaw } from '../assistant/tia.mjs';
 import { fenceData } from '../assistant/fence.mjs';
@@ -44,13 +44,6 @@ const kindLabel = (k) => ((KINDS.kinds.find((x) => x.id === k) || {}).label || '
 /** A chat's token and config file, gone (the chat ended or went to the trash). */
 function removeFiles(id) {
   for (const ext of ['token', 'json']) fs.rmSync(path.join(dirOf(), `${id}.${ext}`), { force: true });
-}
-/** Where this dashboard listens (dashboard.json, written as it starts), as Tia's MCP server finds it. */
-function ownAddress() {
-  const d = runningDashboard();
-  if (!d || d.pid !== process.pid) return null;
-  const host = ['0.0.0.0', '::', ''].includes(d.host) ? '127.0.0.1' : d.host.includes(':') ? `[${d.host}]` : d.host;
-  return `http://${host}:${d.port}`;
 }
 
 /**

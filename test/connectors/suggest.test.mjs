@@ -71,9 +71,9 @@ test('K8: Suggested for a project: at most five that fit with the why, a file or
 test('K8: a review for the catalog, Yours, an address, a command: nothing runs; Add takes exactly what was kept', async () => {
   const cat = await call('POST', '/api/connectors/review', { from: 'catalog', id: 'playwright', project });
   const c = cat.cards[0];
-  assert.deepEqual([c.id, c.name, c.kind, c.runs.command, c.pinned, c.package.registry, c.reviewed, c.needs, c.scope, c.taken], [0, 'playwright', 'program', 'npx -y @playwright/mcp@0.0.86', true, 'npm', true, 'none', 'project', null]);
-  assert.deepEqual(reviewCard(cat.review, 0).def, { kind: 'program', command: 'npx', args: ['-y', '@playwright/mcp@0.0.86'] });
-  assert.deepEqual(reviewCard(cat.review, 0).source, { how: 'catalog', package: '@playwright/mcp', version: '0.0.86', repo: 'https://github.com/microsoft/playwright-mcp', reviewed: '2026-12-04' });
+  assert.deepEqual([c.id, c.name, c.kind, c.runs.command, c.pinned, c.package.registry, c.reviewed, c.needs, c.scope, c.taken], [0, 'playwright', 'program', 'npx -y @playwright/mcp@0.0.88', true, 'npm', true, 'none', 'project', null]);
+  assert.deepEqual(reviewCard(cat.review, 0).def, { kind: 'program', command: 'npx', args: ['-y', '@playwright/mcp@0.0.88'] });
+  assert.deepEqual(reviewCard(cat.review, 0).source, { how: 'catalog', package: '@playwright/mcp', version: '0.0.88', repo: 'https://github.com/microsoft/playwright-mcp', reviewed: '2027-01-02' });
   const gh = (await call('POST', '/api/connectors/review', { from: 'catalog', id: 'github' })).cards[0];
   assert.deepEqual([gh.needs, gh.secrets.map((s) => s.label), gh.scope], ['key', ['A GitHub personal access token'], 'all']);
   const sentry = await call('POST', '/api/connectors/review', { from: 'catalog', id: 'sentry' });

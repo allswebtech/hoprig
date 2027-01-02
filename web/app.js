@@ -31,6 +31,7 @@ import './adopt.js';
 import './tia.js';
 import './chat/page.js';
 import './addons.js';
+import './tools.js';
 import './deskaddon.js';
 import './publiclink.js';
 import './editor/index.js';
@@ -63,6 +64,7 @@ export const PAGE_ADDRESSES = [
   '#/tia', '#/tia/jobs', '#/tia/activity',
   '#/operator',
   '#/code',
+  '#/tools', '#/desk',
   '#/desktop', '#/desktop/sessions', '#/desktop/terminal', '#/desktop/files', '#/desktop/editor', '#/desktop/tasks', '#/desktop/services', '#/desktop/logs',
   '#/settings', '#/settings/new-sessions', '#/settings/root', '#/settings/work', '#/settings/automations', '#/settings/workspace', '#/settings/notifications', '#/settings/appearance', '#/settings/security', '#/settings/public-link', '#/settings/tia', '#/settings/editor', '#/settings/addons', '#/settings/codingtools', '#/settings/updates', '#/settings/about',
 ];

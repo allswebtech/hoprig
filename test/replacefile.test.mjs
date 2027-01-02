@@ -2,11 +2,12 @@
 // over a file another process is reading at that moment answers EPERM (measured on a Windows runner: every time), so
 // there it is tried again for up to a second; elsewhere it runs once, as before. Windows' answers are given here.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { replaceFile } from '../src/replacefile.mjs';
+import { replaceFile, sweepTmp, writeTmp } from '../src/replacefile.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-replacefile-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -73,4 +74,33 @@ test('elsewhere the rename runs once, as before: an EPERM is thrown at once', ()
   replaceFile(t, file);
   assert.equal(fs.readFileSync(file, 'utf8'), 'new\n', 'the real rename, on this system');
   assert.deepEqual(left('plain.json'), []);
+});
+
+test('a write of the temporary file that fails (a full disk) leaves no temporary file behind', (t) => {
+  const file = path.join(tmp, 'full.json.1.tmp');
+  const real = fs.writeFileSync;
+  t.mock.method(fs, 'writeFileSync', (p, data, o) => {
+    real(p, '', o); // the file is made, then the disk is full
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  assert.throws(() => writeTmp(file, 'x\n', { mode: 0o600 }), { code: 'ENOSPC' });
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('the sweep takes only a temporary file older than a day whose process is gone, one folder deep', () => {
+  const root = path.join(tmp, 'sweep');
+  fs.mkdirSync(path.join(root, 'runs', 'deep'), { recursive: true });
+  const dead = spawnSync(process.execPath, ['-e', '']).pid;
+  const old = new Date(Date.now() - 2 * 24 * 3600_000);
+  const make = (name, age = old) => {
+    const f = path.join(root, name);
+    fs.writeFileSync(f, '');
+    fs.utimesSync(f, age, age);
+    return f;
+  };
+  const go = [make(`config.json.${dead}.tmp`), make(`runs/a.json.${dead}.tmp`)];
+  const stay = [make(`new.json.${dead}.tmp`, new Date()), make(`live.json.${process.pid}.tmp`), make('config.json'), make('notes.tmp'), make(`runs/deep/a.json.${dead}.tmp`)];
+  assert.equal(sweepTmp([root, path.join(root, 'missing')]), 2);
+  for (const f of go) assert.equal(fs.existsSync(f), false, f);
+  for (const f of stay) assert.equal(fs.existsSync(f), true, f);
 });

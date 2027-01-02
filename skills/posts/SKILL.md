@@ -5,8 +5,14 @@ description: Write, post and schedule social media posts through the posting con
 
 ## When to use
 The owner wants something said on his social accounts: a release, an article, an update. The connectors do the work
-(their MCP tools); your part is the words and one card. Hoprig runs no scheduler: a time is given to the vendor, which
-publishes then.
+(their MCP tools); your part is the words and one card. Hoprig runs no scheduler for these connectors: a time is given
+to the vendor, which publishes then.
+
+Hoprig's Inbox also has a Posts page (the owner opens it in a browser): compose once for several accounts, approve, a
+queue and calendar, and drafts made from a feed on a schedule, with his own AllsWeb Social key. No session tool reaches
+it: when he wants that queue or calendar, write the text for him and point him to Inbox, Posts. Use one of the two for a
+given post, never both. Its accounts are the ones he connected under Inbox, Settings, Numbers (Social accounts,
+Connect Facebook or Instagram) or with Connect AllsWeb Social on the page; approval is Review, then Approve.
 
 ## Procedure
 1. Find the accounts with the connectors' own tools. Each linked account is its own connector, under the name the owner

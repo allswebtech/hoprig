@@ -126,6 +126,9 @@ export class FakeOps {
   /** One route of hers through the door (ops.route): recorded; a new plan answers with its id. */
   async route(a) {
     this.#write('route', a);
+    if (a.path.endsWith('/health')) return { name: 'api', model: 'old-model', smallModel: null, models: '*=old-model', map: { on: false }, check: { count: 3 } };
+    if (a.path.endsWith('/set')) return { ok: true, check: { count: 3, served: ['a', 'b'], refused: [], untold: [] } };
+    if (a.method === 'GET' && a.path.endsWith('/combos')) return { combos: [{ id: 'x1', name: 'spare', models: ['acc/m'] }] };
     return a.path === '/api/work/plans' ? { plan: { id: 'new-plan' } } : { ok: true };
   }
 

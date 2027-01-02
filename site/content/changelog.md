@@ -7,6 +7,20 @@ description: What changed in each version of Hoprig, newest first, in plain word
 
 Each version of Hoprig, newest first. Hoprig installs from the main branch of its repository; `hop update` brings the newest version, and **Settings → Version and updates** shows it in the dashboard.
 
+## 0.8.0 (not released yet)
+
+- **Inbox takes more than WhatsApp.** Email (IMAP and SMTP with an app password), a Telegram bot, Messenger, Instagram and Facebook Page comments, Bluesky, Mastodon, YouTube comments, X under a money limit you set, and a hosted social inbox through your own Zernio key. Each was run against stand-ins, not yet against a real account.
+- **Working through chats.** Done, snooze, star, pin and labels, views, many chats at once, saved replies, send later, Undo send and keyboard shortcuts.
+- **Posts.** Write once, approve, and post now or from a queue and calendar; drafts from a feed. Nothing goes out without your approval.
+- **Follow-ups, campaigns and an Overview.** A follow-up if nobody answers, approved template campaigns to people who agreed, contact import, segments, and counts of who wrote and who waits.
+- **Tia helps you answer.** A summary with the next step, translation and writing into the reply box; she sends nothing. Voice notes are written down on your computer when Speech to text is added.
+- **A Tools page.** Read aloud, Text to speech and Speech to text in Hindi and English, and Download and convert media. Each is added when you press and removed with one press.
+- **A backup carries Inbox's accounts.** Their key files are inside the seal, so after a restore only a WhatsApp QR number is linked again.
+- **Settings from a chat and from Tia.** A chat and Tia change settings on one card you confirm, set a provider's model and model map, check it and make gateway combos. Keys, passwords and sign-ins stay yours.
+- **Lighter.** A dashboard with many open sessions holds much less memory, looks through old conversations less often, and an npm install is about 124 MB smaller on Linux. Installed dependencies in finished Work copies are removed, and the gateway's database copy for the way back goes three days after a proven update.
+- **Fixed.** A Work run that ends at a usage limit says "limit". The key guard no longer refuses a plain `sort -r` or `tail -r`. A failed state write leaves no temporary file. A Tia call that fails names its cause. A second temporary address started from a chat no longer ends with that chat. A superseded gateway copy goes a day after it was retired.
+- **Newer parts.** cloudflared 2026.12.2, nvm v0.42.0, DOMPurify 3.5.3, the Claude 5.6 model names, and newer pins of the built-in skills and connectors.
+
 ## 0.7.2 (24 December 2026)
 
 - **A linked computer whose dashboard listens on one address can use the main computer's providers.** On a computer linked to a main computer, with its dashboard started to listen on one address (`hop serve --host <address>`), the sessions on the main computer's providers were pointed at 127.0.0.1, where that dashboard does not listen, and the dashboard took such a call only from 127.0.0.1. The sessions now get the address the dashboard listens on, and the dashboard takes the call from this computer's own address too. The session's key is still checked, and a call that comes through a proxy is still refused.

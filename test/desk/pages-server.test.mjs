@@ -28,6 +28,7 @@ test.after(async () => {
 });
 // The kit writes stand-in page files; the real ones are served here.
 for (const f of ['index.html', 'desk.js', 'desk.css']) fs.copyFileSync(path.join(WEB, f), path.join(k.dir, 'web', f));
+fs.cpSync(path.join(WEB, 'm'), path.join(k.dir, 'web', 'm'), { recursive: true });
 
 // The pages' fetch, sent to the real listener with the cookie the server set (a browser keeps it for its origin).
 let cookie = null;

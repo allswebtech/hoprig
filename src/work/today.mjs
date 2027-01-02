@@ -81,21 +81,30 @@ const many = (k, one, more) => `${k} ${k === 1 ? one : more}`;
 
 /**
  * Desk's one row under Needs you, from Desk's summary (src/addons/desk.mjs: { on, running, waiting, rulesToApprove,
- * numbers, tokenEnds }), or null when nothing of Desk waits for the owner: "Desk: 3 chats wait, 1 rule to approve".
+ * numbers, tokenEnds, posts }), or null when nothing of Desk waits for the owner: "Desk: 3 chats wait, 1 rule to approve".
  * Counts only, never a customer's name or words. → { kind: 'desk', title, sub } | null
  */
 export function deskRow(s, now = Date.now()) {
   if (!s || s.on !== true) return null;
-  if (!s.running) return { kind: 'desk', title: 'Desk is on but does not answer', sub: 'Turn it on again: Settings, Add-ons, Desk.' };
+  if (!s.running) return { kind: 'desk', title: 'Inbox is on but does not answer', sub: 'Turn it on again: Settings, Add-ons, Inbox.' };
   const numbers = Array.isArray(s.numbers) ? s.numbers : [];
-  const relink = numbers.filter((x) => x && (x.state === 'relink' || x.state === 'ended')).length;
-  const tokens = new Set(numbers.filter((x) => x && x.state === 'token').map((x) => x.id));
+  // A WhatsApp number is linked again; another account (email, social) is connected again, also when its token ended.
+  const other = (x) => x.kind !== undefined && x.kind !== 'qr' && x.kind !== 'api';
+  const ended = (x) => x.state === 'relink' || x.state === 'ended';
+  const relink = numbers.filter((x) => x && !other(x) && ended(x)).length;
+  const again = numbers.filter((x) => x && other(x) && (ended(x) || x.state === 'token')).length;
+  const tokens = new Set(numbers.filter((x) => x && !other(x) && x.state === 'token').map((x) => x.id));
   for (const t of Array.isArray(s.tokenEnds) ? s.tokenEnds : []) if (t && Number.isFinite(t.at) && t.at - now < DESK_TOKEN_DAYS * DAY_MS) tokens.add(t.number);
   const parts = [
     count(s.waiting) ? many(count(s.waiting), 'chat waits', 'chats wait') : null,
     count(s.rulesToApprove) ? many(count(s.rulesToApprove), 'rule to approve', 'rules to approve') : null,
     relink ? many(relink, 'number to link again', 'numbers to link again') : null,
     tokens.size ? many(tokens.size, 'API token ends soon', 'API tokens end soon') : null,
+    again ? many(again, 'account to connect again', 'accounts to connect again') : null,
+    count(s.posts?.failed) ? many(count(s.posts.failed), 'post did not go', 'posts did not go') : null,
+    count(s.posts?.drafts) ? many(count(s.posts.drafts), 'post draft to look at', 'post drafts to look at') : null,
   ].filter(Boolean);
-  return parts.length ? { kind: 'desk', title: `Desk: ${parts.join(', ')}`, sub: 'Open Desk to see them.' } : null;
+  // Posts that wait for their time need nothing of him: said beside the rest, never a row of their own.
+  const later = count(s.posts?.scheduled) ? ` ${many(count(s.posts.scheduled), 'post is', 'posts are')} scheduled.` : '';
+  return parts.length ? { kind: 'desk', title: `Inbox: ${parts.join(', ')}`, sub: `Open Inbox to see them.${later}` } : null;
 }

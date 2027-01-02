@@ -8,6 +8,8 @@
 //                                      WhatsApp each time (docs/faq.mdx: else the rate limit comes fast)
 //   no `version`                       the WhatsApp Web version Baileys ships; never fetchLatestWaWebVersion at a
 //                                      connect (docs/faq.mdx)
+//   persistAllMessageSecrets: false    Desk reads no encrypted reaction or edit, so no secret of every message is
+//                                      written beside the keys
 //   shouldIgnoreJid                    status posts and channels are not decrypted at all
 //   logger                             silent: Baileys' debug lines carry ids and message parts, and Desk logs no
 //                                      customer data
@@ -42,6 +44,7 @@ export function socketOptions(baileys, { auth, groups, logger = SILENT_LOGGER })
     cachedGroupMetadata: (jid) => groups.get(jid),
     shouldIgnoreJid: ignoreJid,
     emitOwnEvents: true,
+    persistAllMessageSecrets: false,
     generateHighQualityLinkPreview: false,
     getMessage: async () => undefined,
   };

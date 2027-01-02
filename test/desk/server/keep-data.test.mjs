@@ -26,7 +26,7 @@ async function linked(k, owner, label = 'Shop QR') {
   const r = await k.call('POST', '/api/numbers/link', { cookie: owner, body: { label } });
   assert.equal(r.status, 200, r.text);
   const t = k.fakes.get(r.json.number);
-  selfNo += 1; // each number its own phone: one phone is one number in Desk
+  selfNo += 1; // each number its own phone: one phone is one number in Inbox
   await t.scan({ externalId: `9000${String(selfNo).padStart(6, '0')}@lid`, phone: `91888${String(selfNo).padStart(7, '0')}`, name: label });
   return { n: r.json.number, t };
 }
@@ -63,7 +63,7 @@ test('a member merge and then the owner delete keep the chat on a number the mem
   }
 });
 
-test('a sign-in store that fails: the live socket is refused with 500 and Desk keeps answering', async () => {
+test('a sign-in store that fails: the live socket is refused with 500 and Inbox keeps answering', async () => {
   const k = await kit(tmp);
   let closed = false;
   try {
@@ -78,7 +78,7 @@ test('a sign-in store that fails: the live socket is refused with 500 and Desk k
     });
     assert.equal(status, 500);
     assert.ok(k.logs.some((l) => /sign-in/.test(l)), `said in the log: ${k.logs.join(' | ')}`);
-    assert.equal((await k.call('GET', '/api/me', { cookie: owner })).status, 500, 'Desk is still there');
+    assert.equal((await k.call('GET', '/api/me', { cookie: owner })).status, 500, 'Inbox is still there');
   } finally {
     if (closed) {
       await k.running.close();
@@ -164,7 +164,7 @@ test('delete everything of a contact takes his messages in groups and their file
   }
 });
 
-test('Delete Desk data logs each QR link out on WhatsApp before its keys go', async () => {
+test('Delete Inbox data logs each QR link out on WhatsApp before its keys go', async () => {
   const k = await kit(tmp);
   try {
     const owner = await k.owner();
