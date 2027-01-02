@@ -129,6 +129,18 @@ export function ownersAlone(...texts) {
   return hit ? hit[0] : null;
 }
 
+// Words that ask for commits or a package to leave this computer: narrower than the signs above (a brief that only
+// names the main branch, or says merge, asks to publish nothing). A "do not push" is taken out first, unless a
+// condition follows in its sentence ("do not push until the tests pass" asks for a push later).
+const NOT_ASKED = /\b(?:do not|don't|never|without|no)\s+(?:force[- ]?)?(?:push(?:ing)?|publish(?:ing)?|deploy(?:ing|s)?|releas(?:e|es|ing))\b(?![^.;!?\n]*\b(?:until|unless|before|without|till)\b)/g;
+const PUBLISH = /\bpush(?:ed|es|ing)?\b(?![- ](?:down|notifications?|button|back|pop|state|ups?|api|events?|service|messages?))|\bforce[- ]?push|\b(?:un)?publish\w*|\bdeploy\w*|\bship it\b|\bgo(?:es)? live\b|\bgh release\b|\b(?:cut|make|create|tag|do)\b.{0,20}\brelease\b|\brelease (?:it|this|the (?:new )?version|v?\d)|\b(?:upload|send)\w*\b.{0,40}\b(?:commits?|branch(?:es)?|tags?)\b|\b(?:update|mirror|sync)\w*\b.{0,30}\b(?:the remote|origin|upstream|github|gitlab)\b|पुश|पब्लिश|रिलीज|डिप्लॉय/;
+
+/** Does a text that will be typed into a coding session ask it to publish (a push, a release, a deploy)? */
+export function asksToPublish(...texts) {
+  const all = signText(texts.filter((t) => typeof t === 'string' && t).join('\n'));
+  return PUBLISH.test(all.replace(NOT_ASKED, ' '));
+}
+
 // The words of a card, everything the tool said in it: what the signs read.
 function wordsOf(card) {
   if (card.kind === 'question') return card.questions.map((q) => [q.question, q.header, q.options.map((o) => [o.label, o.description])]);

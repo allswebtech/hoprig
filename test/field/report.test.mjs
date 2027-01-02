@@ -11,7 +11,7 @@ process.env.HOPRIG_STATE_DIR = path.join(root, 'state');
 process.env.HOPRIG_CONFIG_DIR = path.join(root, 'config');
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const { buildReport, makeReport, listReports, reportsDir, fieldRun, KEEP_MAX } = await import('../../src/field/report.mjs');
+const { buildReport, makeReport, listReports, reportsDir, KEEP_MAX } = await import('../../src/field/report.mjs');
 const shape = await import('../../src/field/shape.mjs');
 
 // What a person would not want anyone else to read, in every form a run can carry it.
@@ -204,10 +204,6 @@ test('a failure to make a report is swallowed and changes nothing', () => {
   process.env.HOPRIG_STATE_DIR = file; // a file where the folder would be
   try {
     assert.equal(makeReport({ kind: 'doctor', steps: [] }), null);
-    const run = fieldRun('get');
-    run.step('clone', 'ok');
-    assert.equal(run.done(), null);
-    assert.equal(run.done(), null, 'done twice makes nothing more');
   } finally {
     process.env.HOPRIG_STATE_DIR = before;
   }

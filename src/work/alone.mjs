@@ -50,12 +50,14 @@ import { ruleOf, seriesOf } from './repeat.mjs';
 import { permissionOf } from './runmode.mjs';
 import { commitWords, currentBranch, dropCopy, dropRunBranch, keptTree, nestedOf, ownPushUrls, runGitEnv, refsOf, releaseCopy, repoTop, treeFor } from './alonegit.mjs';
 import { commitRun, gitEntryOf } from './alonecommit.mjs';
+import { slimCopy } from './slim.mjs';
 import { endAsHers, startAsHers } from '../assistant/hersignin.mjs';
 import { credsDir } from '../workspace/credlinks.mjs';
 import { fileURLToPath } from 'node:url';
 import { resolveWindowsBin, windowsSpawnPlan } from '../winspawn.mjs';
 import { endWith } from '../hubprov/localkeys.mjs';
 import { busyText } from '../providers/table.mjs';
+import { detectLimit } from '../server/limits.mjs';
 import { priorityEnv } from '../addons/gatewaypriority.mjs';
 import { postHeld } from '../posthold.mjs';
 
@@ -319,7 +321,7 @@ export function readStream(lines) {
         if (held && !posts.some((x) => x.name === d.tool_name.slice(0, 40))) posts.push({ name: d.tool_name.slice(0, 40), service: held.service, tool: held.tool });
       }
       const words = typeof m.result === 'string' ? m.result : '';
-      result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, posts, limit: m.is_error === true && /usage limit|rate limit|limit reached/i.test(words) && !busyText(words), used: usedOf(m.usage, m.total_cost_usd) };
+      result = { ok: m.is_error !== true && m.subtype === 'success', text: words || text, error: m.is_error === true ? words || String(m.subtype || 'error') : null, refused, posts, limit: m.is_error === true && !busyText(words) && (detectLimit(words) !== null || /usage limit|rate limit|limit reached/i.test(words)), used: usedOf(m.usage, m.total_cost_usd) };
     }
   }
   return { text: result && result.text ? result.text : text, result, session, at: { steps, last, open: open.size > 0 } };
@@ -1224,6 +1226,7 @@ export function aloneRunner(o) {
             if (!closed) drain().catch((e) => log(`runs that end by themselves: ${e.message}`));
           });
         }
+        j.slim = !notEnded; // a tool that may still run keeps what it uses
         live.delete(r.id);
         const settled = settle(r, j, repos, end);
         settles.add(settled);
@@ -1318,6 +1321,15 @@ export function aloneRunner(o) {
       log(`a run that ends by itself could not read its branch: ${e.message}`);
     }
     const tree = repos[0].dir;
+    // While the run still reads "running", so that no next run starts in its copy meanwhile.
+    if (j.slim) {
+      try {
+        const top = await repoTop(tree, run);
+        if (top) await slimCopy(top, { run });
+      } catch (e) {
+        log(`a run's installed dependencies could not be removed from its copy: ${e.message}`);
+      }
+    }
     // A branch or tag other than its own that moved while it ran (a run allowed to use git can switch, reset or
     // delete): always news, named in the reason. The owner's own commit in his checkout moves a branch too, and so
     // does a pull of his: who moved it is not known (a run can work in his checkout as well), so each move is named

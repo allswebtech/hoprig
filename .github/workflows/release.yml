@@ -59,6 +59,10 @@ jobs:
           node-version: 24
       - name: The tag is the version, and the changelog has its section
         run: node tools/release-notes.mjs "$TAG" --out "$RUNNER_TEMP/notes.md"
+      - name: No pinned package has a published security advisory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/advisory-check.mjs
       - name: The tag's commit is on main
         run: |
           if ! git merge-base --is-ancestor "$(git rev-parse "refs/tags/$TAG^{commit}")" origin/main; then

@@ -15,7 +15,7 @@ const g = await fakeGraph();
 test.after(() => g.close());
 const graph = graphClient({ token: F.TOKEN, appSecret: F.APP_SECRET, base: g.base });
 
-test('templates: only the approved ones Desk can fill, as Template records', async () => {
+test('templates: only the approved ones Inbox can fill, as Template records', async () => {
   const list = (await T.approvedTemplates(graph, F.WABA_ID)).map(T.recordOf);
   for (const t of list) checkShape(RECORDS.Template, t, 'template', RECORDS);
   assert.deepEqual(list.map((t) => [t.name, t.language, t.category, t.params]), [
@@ -69,7 +69,7 @@ test('templates: the parameters of a send, positional and named, checked against
   assert.throws(() => T.sendPart(byName.order_ready, ['', 'x']), /empty/);
 });
 
-test('templates: a template Desk cannot fill is left out (media header, a button with a variable, not approved)', () => {
+test('templates: a template Inbox cannot fill is left out (media header, a button with a variable, not approved)', () => {
   assert.equal(T.recordOf(TEMPLATES.find((t) => t.name === 'with_picture')), null);
   assert.equal(T.recordOf(TEMPLATES.find((t) => t.name === 'still_pending')), null);
   const button = { name: 'b', language: 'en', status: 'APPROVED', category: 'UTILITY', components: [{ type: 'BODY', text: 'Hi' }, { type: 'BUTTONS', buttons: [{ type: 'URL', text: 'Open', url: 'https://example.com/{{1}}' }] }] };

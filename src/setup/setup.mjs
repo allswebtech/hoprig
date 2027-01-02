@@ -45,6 +45,7 @@ import { findWorkUser, freshRootRefusal, rootCheck, rootFacts, STAY_ROOT_KEY, wo
 import { FRESH_ROOT_START, freshRoot, runWorkSetup } from './rootwork.mjs';
 import { capture, forThisUser, installCommands, npmMajor, osName, showCommand, showCommands, stream, which } from './system.mjs';
 import { bold, closingList, collectTodo, dim, makeUi, yours } from './ui.mjs';
+import { trimInstall } from './selfupdate.mjs';
 import { forInstalls } from '../secretenv.mjs';
 
 export const ACCESS = ['local', 'network', 'tailscale'];
@@ -856,6 +857,7 @@ export async function setup(args = [], { ui: givenUi, sys = sysInfo(), parts: pa
   }
   if (!first) closingList(ui);
   if (opts.dryRun) return 0;
+  trimInstall();
   if (summary) Object.assign(summary, summarize(state, { claude: claudeOk, term: termOk, pw: pwOk, https: httpsOk, access: accessOk, base: doBase }, parts));
   const good = claudeOk && termOk && pwOk && httpsOk && accessOk && !state.serviceLeft && parts.every((r) => r.ok);
   if (first && !good) ui.out(`\n  Paste the same line again to try once more.`);

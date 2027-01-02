@@ -1,6 +1,6 @@
-// Desk's pages: the WhatsApp inbox of Hoprig's Desk add-on. One module on purpose: Desk serves its
-// pages from its own origin with a strict CSP and three page routes only (/, /desk.js, /desk.css in
-// src/desk/routes.list.mjs), so nothing of the dashboard's page modules can be loaded here. The helpers below follow
+// Desk's pages: the inbox of Hoprig's Desk add-on. This module is the shell, the inbox, a chat and the sign-in; every
+// other page is a module of web/desk/m/, loaded when it is opened (loadModule). Desk serves them from its own origin
+// with a strict CSP, so nothing of the dashboard's page modules can be loaded here. The helpers below follow
 // web/lib.js: text only (never innerHTML), nothing-children skipped, every route named in CALLS.
 //
 // Screens: Inbox (Mine, Waiting, All, Groups in a fold, search over all history), Chat, the contact sheet, Rules and
@@ -10,13 +10,14 @@
 
 // ---------- words (the page's words in one place; the tests read them) ----------
 export const WORDS = Object.freeze({
-  app: 'Desk',
+  app: 'Inbox',
   mine: 'Mine', waiting: 'Waiting', all: 'All', groups: 'Groups',
   search: 'Search all chats',
   emptyMine: 'No chat is given to you.',
   emptyWaiting: 'Nothing waits for an answer.',
   emptyAll: 'No chats yet.',
   emptyAllOwner: 'No chats yet. Link a WhatsApp number in Settings.',
+  emptyView: 'No chat here.',
   noHits: 'Nothing found.',
   pick: 'Pick a chat on the left.',
   group: 'Group',
@@ -63,48 +64,51 @@ export const WORDS = Object.freeze({
   connectApi: 'Connect the WhatsApp API',
   ways: ['QR: groups and earlier chats; not official, WhatsApp may block the number.', 'API: official; no groups, no earlier chats; Meta charges past 1,000 messages a month.'],
   apiPaste: 'Paste these two into your Meta app, WhatsApp, Configuration, Webhook.',
-  onTemporary: 'For a check only: this number uses Desk\u2019s temporary address. Meta\u2019s messages stop when that address changes, at the next start. Real use needs the Custom public link: Hoprig, Add-ons, Public link. Once it is set, paste this number\u2019s new callback address into Meta again.',
-  customGone: 'Desk has no Custom public link now, so Meta\u2019s messages for this number stop until it is back: Hoprig, Add-ons, Public link.',
+  onTemporary: 'For a check only: this number uses Inbox\u2019s temporary address. Meta\u2019s messages stop when that address changes, at the next start. Real use needs the Custom public link: Hoprig, Settings, Public link. Once it is set, paste this number\u2019s new callback address into Meta again.',
+  customGone: 'Inbox has no Custom public link now, so Meta\u2019s messages for this number stop until it is back: Hoprig, Settings, Public link.',
   freeLine: (n) => `${n} sent this month. 1,000 free a month, then Meta charges.`,
   metaCharges: 'Meta charges for this.',
   newToken: 'Paste a new token', newTokenHint: 'Make a new access token in your Meta app and paste it here. This number, its chats and its callback stay.',
-  unlink: 'Unlink', unlinkSure: 'WhatsApp logs this link out and its keys are deleted. Its chats stay.',
+  unlink: 'Unlink', unlinkSure: 'WhatsApp logs this link out and its keys are deleted. Its chats stay.', removeSure: 'Its keys are deleted on this computer. Its chats stay.',
   seenBy: { owner: 'Only you see it', team: 'Your team sees it' },
   sendLink: 'Send a sign-in link', linkSent: 'Sent to his Telegram.', copyLink: 'Copy this link and give it to him. It works once, for 10 minutes.',
-  devices: 'Signed-in devices', endDevice: 'Sign out', addToDesk: 'Add to Desk', remove: 'Remove',
+  devices: 'Signed-in devices', endDevice: 'Sign out', addToDesk: 'Add to Inbox', remove: 'Remove',
   tiaDrafts: 'Tia drafts by herself', routing: 'Who gets a new chat',
   routings: { 'in-turn': 'Everyone in turn, among those available', 'per-number': 'One person per number', none: 'Nobody: chats wait in Waiting' },
-  deleteData: "Delete Desk's data", deleteDataSure: (c) => `Every chat, contact and file of Desk on this computer is deleted. Type ${c ? `"${c}"` : 'the name of this computer'} to confirm.`,
+  deleteData: "Delete Inbox's data", deleteDataSure: (c) => `Every chat, contact and file of Inbox on this computer is deleted. Type ${c ? `"${c}"` : 'the name of this computer'} to confirm.`,
   save: 'Save', cancel: 'Cancel', close: 'Close', signOut: 'Sign out', available: 'Available for new chats',
   signInOpen: 'Open the link you were sent.',
   signInAsk: 'Ask the owner for a new link.',
   signingIn: 'Signing in…',
-  offline: 'Cannot reach Desk. Check the connection.',
+  offline: 'Cannot reach Inbox. Check the connection.',
   failed: 'That did not work. Try again.',
   today: 'Today', yesterday: 'Yesterday',
-  sending: 'Sending', statuses: { queued: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent' },
+  sending: 'Sending', statuses: { queued: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read', failed: 'Not sent', unsure: 'Maybe sent: check before sending again' },
   loadFile: 'Load file', openFile: 'Open file',
   // Desk's refusals come as a code (src/desk/routes.mjs DeskError); the page says each in its own words.
   errors: {
+    'post-sending': 'A post of this account is being sent right now. Try again in a moment.', 'post-held-there': 'The posting service still holds a post of this account and did not stop it. Cancel it there first.',
     'replies-only': 'Replies only: he must write first.', 'window-closed': 'The reply window is closed: send a template.',
     'window-open': 'The reply window is open: write a reply instead.', 'link-used-or-old': 'This link was used or is too old.',
     'signed-out': 'You are signed out. Open the link you were sent.', 'owner-only': 'Only the owner can do this.', 'not-found': 'This is no longer here.',
     'card-stale': 'A new message came in since this draft. Read it first.', 'card-used': 'This draft was already sent or discarded.',
-    group: 'Not in a group.', 'needs-custom-link': 'The WhatsApp API needs the Custom public link: set it up in Hoprig under Add-ons, Public link.',
+    group: 'Not in a group.', 'needs-custom-link': 'The WhatsApp API needs the Custom public link: set it up in Hoprig under Settings, Public link.',
     'not-linked': 'This number is not linked. Link WhatsApp again in Settings.', linked: 'This number is linked already.',
     'other-phone': 'This number links again only with its own phone. Type its own number, or link the other phone as a new number.', undone: 'That was undone already.', 'too-big': 'The file is too big (at most 25 MB).',
-    wait: 'Too many tries. Wait a minute, then try again.', dashboard: 'Hoprig did not answer. Is its dashboard running?', 'not-ready': 'Desk is starting. Try again in a moment.',
+    wait: 'Too many tries. Wait a minute, then try again.', dashboard: 'Hoprig did not answer. Is its dashboard running?', 'not-ready': 'Inbox is starting. Try again in a moment.',
     'computer-name': 'That is not the name of this computer.', confirm: 'Confirm it first.', empty: 'Write something first.', 'nothing-to-send': 'Nothing to send.',
     'same-contact': 'That is the same contact.', label: 'Give the number a short name.', params: 'Fill in every part of the template.',
     'not-shared': 'This person does not see this number. Share it with your team first.',
-    'other-site': 'Open Desk from its own address.', token: 'Meta did not take this token. Make a new one in your Meta app.',
+    'other-site': 'Open Inbox from its own address.', token: 'Meta did not take this token. Make a new one in your Meta app.',
+    demo: 'This is the demo: it connects to nothing.',
     'rule-changed': 'The rule changed since you read it. Read it again.', 'not-approved': 'Approve the rule first.',
   },
   days: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
 });
 
 // ---------- the routes the pages call (each the same as in src/desk/routes.list.mjs; a test holds them equal) ----------
-export const CALLS = Object.freeze({
+// A page module adds its own with addCalls.
+export const CALLS = {
   signin: ['POST', '/api/signin'], signout: ['POST', '/api/signout'], me: ['GET', '/api/me'], available: ['POST', '/api/me/available'],
   inbox: ['GET', '/api/inbox'], search: ['GET', '/api/search'],
   chat: ['GET', '/api/chats/:chat'], 'chat-earlier': ['GET', '/api/chats/:chat/messages'], 'chat-read': ['POST', '/api/chats/:chat/read'],
@@ -127,12 +131,57 @@ export const CALLS = Object.freeze({
   'person-link': ['POST', '/api/people/:person/link'], devices: ['GET', '/api/people/:person/devices'], 'device-end': ['POST', '/api/devices/:device/end'],
   export: ['GET', '/api/export'], 'data-delete': ['POST', '/api/data/delete'],
   live: ['GET', '/live'],
-});
+};
+/** The routes of a page module (its features/<name>.list.mjs), and the words of its refusal codes. */
+export function addCalls(calls, errors = {}) {
+  for (const [name, call] of Object.entries(calls)) {
+    if (CALLS[name]) throw new Error(`${name} is a route already`);
+    CALLS[name] = call;
+  }
+  Object.assign(WORDS.errors, errors);
+}
+
+// ---------- hooks: what a page module adds to the inbox and a chat ----------
+//   menu()        menu items (menuItem)            inboxTop()    nodes above the list
+//   inboxQuery()  { view, ... } added to the inbox's query      inboxRow(row)  nodes on a row
+//   chatHead(chat), chatMenu(chat), chatAbove(chat), composer(), message(message)   nodes of a chat
+//   accounts()    buttons in Settings, Numbers (connect a channel)   change(change)  the live socket said something changed
+//   checkSend(text)            why this text may not go yet, or nothing
+//   takeSend({ text, card, edited })  true: this module sends it (Undo). `card`: Tia's draft being sent
+const HOOKS = {};
+export function addHook(name, fn) {
+  (HOOKS[name] ||= []).push(fn);
+}
+export const hooked = (name, ...args) => (HOOKS[name] || []).flatMap((fn) => fn(...args) ?? []);
+/** Said to the person when a text may not go yet. → true then */
+export function sendRefused(text) {
+  const why = hooked('checkSend', text)[0];
+  if (why) toast(why);
+  return !!why;
+}
+const sendTaken = async (what) => {
+  for (const take of HOOKS.takeSend || []) if (await take(what)) return true;
+  return false;
+};
+
+// ---------- page modules (web/desk/m/), each loaded once, when first needed ----------
+const loaded = new Map();
+export function loadModule(name) {
+  if (!loaded.has(name)) {
+    loaded.set(name, import(`./m/${name}.js`).then((m) => (m.setup?.(), (mods[name] = m))).catch((e) => {
+      loaded.delete(name);
+      throw e;
+    }));
+  }
+  return loaded.get(name);
+}
+/** The modules that are in, for what must not load one (a live change, a QR). */
+const mods = {};
 
 /** The address of a call: its path with the parts filled in (each encoded), and the query. */
 export function callUrl(name, params = {}, query = null) {
   const c = CALLS[name];
-  if (!c) throw new Error(`not a route of Desk: ${name}`);
+  if (!c) throw new Error(`not a route of Inbox: ${name}`);
   const p = c[1].replace(/:([a-z]+)/g, (_, k) => {
     if (params[k] === undefined || params[k] === null) throw new Error(`${name} needs ${k}`);
     return encodeURIComponent(params[k]);
@@ -224,7 +273,7 @@ const ICONS = {
   user: ['M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M4.5 20a7.5 7.5 0 0 1 15 0'], settings: ['M4 7h10', 'M18 7h2', 'M4 17h4', 'M12 17h8', 'M16 5v4', 'M10 15v4'],
   list: ['M4 7h16', 'M4 12h16', 'M4 17h16'], download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 20h14'],
 };
-function icon(name, size = 20) {
+export function icon(name, size = 20) {
   const svg = document.createElementNS(SVG, 'svg');
   for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: String(size), height: String(size), fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true', class: 'icon' })) svg.setAttribute(k, v);
   for (const d of ICONS[name] || []) {
@@ -234,7 +283,7 @@ function icon(name, size = 20) {
   }
   return svg;
 }
-const iconBtn = (name, label, onclick, cls = '') => h(`button.btn.icon${cls ? `.${cls}` : ''}`, { type: 'button', 'aria-label': label, title: label, onclick }, icon(name));
+export const iconBtn = (name, label, onclick, cls = '') => h(`button.btn.icon${cls ? `.${cls}` : ''}`, { type: 'button', 'aria-label': label, title: label, onclick }, icon(name));
 
 // ---------- small words ----------
 // The one time and date form of Hoprig's pages (web/timeform.js: "14:02", "Fri 18 Dec"), copied as it is: Desk's own
@@ -250,6 +299,8 @@ export const dateOf = (ms, now = Date.now(), { weekday = true } = {}) => {
   const d = new Date(ms);
   return `${weekday ? `${DAYS[d.getDay()]} ` : ''}${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === new Date(now).getFullYear() ? '' : ` ${d.getFullYear()}`}`;
 };
+/** A time ahead as a person says it: "at 5:00 pm" today, else the day too. */
+export const whenWords = (ms, now = Date.now()) => (new Date(ms).toDateString() === new Date(now).toDateString() ? `at ${timeOf(ms)}` : `${dateOf(ms, now)}, ${timeOf(ms)}`);
 const daysAgo = (ms, now) => Math.round((new Date(new Date(now).toDateString()) - new Date(new Date(ms).toDateString())) / 86400000);
 /** A row's time: the hour today, Yesterday, the day this week, else the date. */
 export function timeWord(ms, now = Date.now()) {
@@ -276,14 +327,15 @@ const left = (ms) => {
 export function windowLine(w, now = Date.now()) {
   if (!w) return null;
   if (w.kind === 'api') return w.open ? { text: WORDS.windowOpen(left((w.closesAt || now) - now)), closed: false } : { text: WORDS.windowClosed, closed: true, template: true };
-  return w.open ? null : { text: WORDS.repliesOnly, closed: true };
+  if (w.kind === 'qr') return w.open ? null : { text: WORDS.repliesOnly, closed: true };
+  return w.open ? { text: WORDS.windowOpen(left((w.closesAt || now) - now)), closed: false } : { text: WORDS.repliesOnly, closed: true };
 }
 /** A control's text: '' when nothing was typed. */
-const val = (el) => String(el?.value ?? '');
-const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
+export const val = (el) => String(el?.value ?? '');
+export const initial = (s) => (String(s || '?').trim()[0] || '?').toUpperCase();
 const sizeWord = (n) => (n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 const newKey = () => (globalThis.crypto?.randomUUID ? crypto.randomUUID() : `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`);
-const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+export const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /** A customer's text: plain text; an http(s) address becomes a tap that opens it with noopener, never a live link in the page. */
 export function richText(text) {
@@ -301,14 +353,14 @@ export function richText(text) {
 }
 
 // ---------- state ----------
-const S = {
+export const S = {
   root: null, me: null, numbers: [], people: null,
   show: 'all', q: '', rows: [], groups: [], groupsOpen: false, hits: null,
-  chatId: null, chat: null, contact: null, messages: [], more: false, composerKey: null, editCard: null, fromNumber: null,
+  channels: [], pages: [], chatId: null, chat: null, contact: null, messages: [], more: false, composerKey: null, editCard: null, fromNumber: null,
   linking: null, live: null, liveTries: 0, timer: null,
 };
 const STORE_KEY = 'desk.show';
-const isOwner = () => S.me && S.me.role === 'owner';
+export const isOwner = () => S.me && S.me.role === 'owner';
 const numberOf = (id) => S.numbers.find((n) => n.id === id) || null;
 const personName = (id) => {
   if (!id) return '';
@@ -347,7 +399,7 @@ export function closeSheet() {
   if (sheetEl) sheetEl.remove();
   sheetEl = null;
 }
-const menuItem = (label, onclick, cls = '') => h(`button.menu-item${cls ? `.${cls}` : ''}`, { type: 'button', onclick: async () => {
+export const menuItem = (label, onclick, cls = '') => h(`button.menu-item${cls ? `.${cls}` : ''}`, { type: 'button', onclick: async () => {
   closeSheet();
   await onclick();
 } }, label);
@@ -360,12 +412,13 @@ function shell() {
   S.panes = { listPane, chatPane, pagePane };
   fill(S.root, h('div.panes', listPane, chatPane, pagePane));
 }
-function topBar(title, ...right) {
+export function topBar(title, ...right) {
   return h('header.top', h('h1.top-title', title), h('div.top-right', ...right));
 }
 function menuButton() {
   return iconBtn('list', WORDS.more, () => {
     const items = [];
+    items.push(...S.pages.filter((p) => p.menu !== false).map((p) => menuItem(p.title, () => go(`#/${p.id}`))), ...hooked('menu'));
     if (isOwner()) items.push(menuItem(WORDS.rules, () => go('#/rules')), menuItem(WORDS.settings, () => go('#/settings')));
     items.push(h('label.toggle', h('input', { type: 'checkbox', checked: !!S.me?.available, onchange: async (e) => {
       await api('available', { body: { available: !!e.target.checked } });
@@ -379,7 +432,7 @@ function menuButton() {
     sheet(S.me?.name || WORDS.app, h('div.menu', ...items));
   });
 }
-const go = (hash) => {
+export const go = (hash) => {
   if (typeof location !== 'undefined' && location.hash !== hash) location.hash = hash;
   else route();
 };
@@ -398,8 +451,14 @@ export async function route() {
   const r = parseRoute(typeof location !== 'undefined' ? location.hash : '');
   if ((r.screen === 'rules' || r.screen === 'settings') && !isOwner()) return go('#/');
   S.root.dataset.screen = r.screen;
-  if (r.screen === 'rules') return paintRules();
-  if (r.screen === 'settings') return paintSettings();
+  if (r.screen === 'rules') return (await loadModule('rules')).paintRules();
+  if (r.screen === 'settings') return (await loadModule('settings')).paintSettings();
+  const page = S.pages.find((p) => p.address !== false && location.hash === `#/${p.id}`);
+  if (page) {
+    S.root.dataset.screen = 'page';
+    delete S.panes.listPane.dataset.built;
+    return (await loadModule(page.module)).paint(S.panes.pagePane);
+  }
   if (r.screen === 'chat') {
     await Promise.all([paintInbox(), openChat(r.id)]);
     return;
@@ -412,10 +471,10 @@ export async function route() {
 // ---------- Inbox ----------
 async function loadInbox() {
   const [all, groups] = await Promise.all([
-    api('inbox', { query: { show: S.show } }),
+    api('inbox', { query: { show: S.show, ...Object.assign({}, ...hooked('inboxQuery')) } }),
     S.show === 'all' ? api('inbox', { query: { show: 'groups' } }) : Promise.resolve({ rows: [] }),
   ]);
-  S.rows = all.rows.filter((r) => !r.hidden && (S.show !== 'all' || r.kind === 'direct'));
+  S.rows = all.rows.filter((r) => !r.hidden && (S.show !== 'all' || r.kind !== 'group'));
   S.groups = groups.rows.filter((r) => !r.hidden && r.kind === 'group');
 }
 export async function paintInbox() {
@@ -425,7 +484,8 @@ export async function paintInbox() {
     const chips = h('div.chips', { role: 'tablist', 'aria-label': WORDS.app });
     const list = h('div.rows');
     S.inbox = { field, chips, list };
-    fill(pane, topBar(WORDS.app, menuButton()), h('div.find', h('span.find-icon', icon('search', 18)), field), chips, list);
+    S.inbox.top = h('div.inbox-top');
+    fill(pane, topBar(WORDS.app, menuButton()), h('div.find', h('span.find-icon', icon('search', 18)), field), chips, S.inbox.top, list);
     pane.dataset.built = '1';
   }
   fill(S.inbox.chips, ...['mine', 'waiting', 'all'].map((k) => h('button.chip', { type: 'button', role: 'tab', 'aria-selected': String(S.show === k), onclick: () => {
@@ -438,10 +498,12 @@ export async function paintInbox() {
     S.hits = null;
     return paintInbox();
   } }, WORDS[k])));
+  fill(S.inbox.top, ...hooked('inboxTop'));
   if (S.hits) return paintHits();
   await loadInbox().catch((e) => toast(e.message));
   const multi = S.numbers.length > 1;
-  const empty = S.show === 'mine' ? WORDS.emptyMine : S.show === 'waiting' ? WORDS.emptyWaiting : isOwner() && !S.numbers.length ? WORDS.emptyAllOwner : WORDS.emptyAll;
+  const viewing = Object.assign({}, ...hooked('inboxQuery')).view;
+  const empty = viewing ? WORDS.emptyView : S.show === 'mine' ? WORDS.emptyMine : S.show === 'waiting' ? WORDS.emptyWaiting : isOwner() && !S.numbers.length ? WORDS.emptyAllOwner : WORDS.emptyAll;
   const groupFold = S.groups.length
     ? h('details.fold', { open: S.groupsOpen, ontoggle: (e) => (S.groupsOpen = e.target.open) }, h('summary.fold-head', `${WORDS.groups} (${S.groups.length})`), S.groups.map((r) => inboxRow(r, multi)))
     : null;
@@ -456,6 +518,7 @@ function inboxRow(r, multi) {
       h('span.row-sub',
         h('span.row-line', r.lastLine || ''),
         r.kind === 'group' ? h('span.tag', WORDS.group) : null,
+        hooked('inboxRow', r),
         multi ? h('span.tag', r.numberLabel) : null,
         who ? h('span.who', { title: personName(who), 'aria-label': personName(who) }, initial(personName(who))) : null,
         r.unread ? h('span.count', { 'aria-label': `${r.unread} unread` }, String(r.unread)) : null)));
@@ -480,7 +543,7 @@ function paintHits() {
   const names = new Map([...S.rows, ...S.groups].map((r) => [r.chat, r.name]));
   fill(S.inbox.list, S.hits.length
     ? S.hits.map((x) => h('a.row.hit', { href: chatHash(x.chat) }, h('span.row-main',
-      h('span.row-top', h('span.row-name', names.get(x.chat) || ''), h('span.row-time', timeWord(x.at))), h('span.row-sub', h('span.row-line', x.line)))))
+      h('span.row-top', h('span.row-name', x.name || names.get(x.chat) || ''), h('span.row-time', timeWord(x.at))), h('span.row-sub', h('span.row-line', x.line)))))
     : h('p.empty', WORDS.noHits));
 }
 
@@ -522,10 +585,11 @@ function paintChat(fresh) {
     h('button.chat-name', { type: 'button', onclick: () => (S.contact ? contactSheet() : null), disabled: !S.contact },
       h('span.chat-title', c.title), h('span.chat-sub', [stage, c.kind === 'group' ? WORDS.group : null, (c.holder || c.assignee) ? WORDS.has(personName(c.holder || c.assignee)) : null].filter(Boolean).join(' · '))),
     c.kind === 'direct' ? h('button.btn.small', { type: 'button', onclick: assignSheet }, WORDS.assign) : null,
+    hooked('chatHead', c),
     iconBtn('more', WORDS.more, chatMore));
   const nearEnd = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 120;
   fill(timeline, S.more ? h('button.btn.small.earlier-btn', { type: 'button', onclick: loadEarlier }, WORDS.loadEarlier) : null, timelineNodes());
-  fill(above, cardNode(), windowNode());
+  fill(above, hooked('chatAbove', c), cardNode(), windowNode());
   refreshComposer();
   if (fresh || nearEnd) timeline.scrollTop = timeline.scrollHeight;
 }
@@ -554,7 +618,9 @@ function messageNode(m, multi) {
   return h(`div.msg.${m.direction}${m.history ? '.past' : ''}`, { dataset: { id: m.id } },
     by ? h('div.msg-by', by) : null,
     m.media ? mediaNode(m.media) : null,
+    m.subject ? h('div.msg-by', m.subject) : null,
     m.body ? h('div.msg-text', richText(m.body)) : null,
+    hooked('message', m),
     h('div.msg-meta', label ? h('span.tag', label) : null, h('span', clock(m.at)), m.direction === 'out' && m.status ? h(`span.msg-status.st-${m.status}`, WORDS.statuses[m.status]) : null));
 }
 function mediaNode(md) {
@@ -599,6 +665,7 @@ function cardNode() {
       } }, WORDS.discard)));
 }
 async function sendCard(k, text) {
+  if (sendRefused(text ?? k.body) || await sendTaken({ text: text ?? k.body, card: k, edited: text !== null })) return;
   await api('card-send', { params: { card: k.id }, body: { key: newKey(), ...(text !== null ? { text } : {}) } });
   S.chat.card = null;
   S.editCard = null;
@@ -625,7 +692,7 @@ function composer() {
   } });
   const from = h('button.from', { type: 'button', onclick: switchFrom });
   const sendBtn = h('button.btn.primary.icon.send', { type: 'submit', 'aria-label': WORDS.send, title: WORDS.send }, icon('send'));
-  const form = h('form.composer', { onsubmit: sendNow }, from, h('div.compose-row', text, sendBtn));
+  const form = h('form.composer', { onsubmit: sendNow }, from, h('div.compose-row', hooked('composer'), text, sendBtn));
   S.composer = { form, text, from, sendBtn };
   return form;
 }
@@ -658,14 +725,17 @@ async function sendNow() {
   const text = val(S.composer.text).trim();
   if (!text) return;
   const k = S.editCard ? S.chat.card : null;
-  if (k && k.id === S.editCard) await sendCard(k, text);
-  else {
+  // A draft of Tia's being edited goes as its card, which empties the box itself.
+  if (k && k.id === S.editCard) {
+    await sendCard(k, text);
+    if (S.editCard) return;
+  } else {
+    if (sendRefused(text) || await sendTaken({ text })) return;
     S.composerKey ||= newKey();
     await api('send', { params: { chat: S.chatId }, body: { key: S.composerKey, text, ...(S.fromNumber && S.fromNumber !== S.chat.number ? { number: S.fromNumber } : {}) } });
     await openChat(S.chatId);
   }
   S.composer.text.value = '';
-  S.composerKey = null;
   grow();
   S.composerKey = null;
 }
@@ -686,6 +756,7 @@ function chatMore() {
     items.push(menuItem(WORDS.won, () => setStage('won')), menuItem(WORDS.lost, () => setStage('lost')));
   }
   if (c.kind === 'group') items.push(menuItem(WORDS.hideGroup, async () => (await api('hide', { params: { chat: c.id }, body: { hidden: true } }), go('#/'))));
+  items.push(...hooked('chatMenu', c));
   sheet(c.title, h('div.menu', ...items));
 }
 async function setStage(stage) {
@@ -762,7 +833,7 @@ export function contactSheet() {
     isOwner() ? h('button.menu-item.danger-text', { type: 'button', onclick: deleteContactSheet }, WORDS.deleteContact) : null);
 }
 async function mergeSheet() {
-  const { rows } = await api('inbox', { query: { show: 'all' } });
+  const { rows } = await api('inbox', { query: { show: 'all', view: 'any' } });
   const others = rows.filter((r) => r.kind === 'direct' && r.contact && r.contact !== S.contact.id);
   sheet(WORDS.mergeWith, h('div.menu', others.map((r) => h('button.menu-item', { type: 'button', onclick: async () => {
     const { contact, undo } = await api('merge', { params: { contact: S.contact.id }, body: { with: r.contact } });
@@ -780,244 +851,6 @@ function deleteContactSheet() {
       closeSheet();
       go('#/');
     } }, WORDS.deleteSure));
-}
-
-// ---------- Rules (the owner's) ----------
-const ruleSummary = (r) => [WORDS.whenKinds[r.when.kind] + (r.when.kind === 'words' && r.when.words.length ? `: ${r.when.words.join(', ')}` : ''), WORDS.toWhom[r.toWhom]].join(' · ');
-export async function paintRules() {
-  const pane = S.panes.pagePane;
-  delete S.panes.listPane.dataset.built;
-  const { rules, proposals } = await api('rules');
-  fill(pane,
-    h('header.top', h('a.btn.icon.back', { href: '#/', 'aria-label': WORDS.app, title: WORDS.app }, icon('back')), h('h1.top-title', WORDS.rules),
-      h('div.top-right', h('button.btn.primary.small', { type: 'button', onclick: () => ruleSheet(null) }, WORDS.addRule))),
-    h('div.page-body',
-      proposals.map((k) => h('div.card-tia.proposal', h('div.card-head', icon('sparkle', 16), h('span', k.body || '')),
-        h('div.card-acts', h('button.btn.small.primary', { type: 'button', onclick: async () => (await api('proposal-accept', { params: { card: k.id }, body: {} }), paintRules()) }, WORDS.accept),
-          h('button.btn.small.ghost', { type: 'button', onclick: async () => (await api('proposal-dismiss', { params: { card: k.id }, body: {} }), paintRules()) }, WORDS.dismiss)))),
-      rules.length ? h('div.rows.card-rows', rules.map(ruleRow)) : h('p.empty', WORDS.noRules)));
-}
-function ruleRow(r) {
-  const approved = r.state === 'approved';
-  return h('div.rule-row',
-    h('button.rule-main', { type: 'button', onclick: () => ruleSheet(r) }, h('span.row-name', r.name || WORDS.rules), h('span.row-line', ruleSummary(r)),
-      approved ? null : h('span.tag.warn-tag', WORDS.ruleDraft)),
-    approved ? h('label.switch', { title: r.on ? WORDS.ruleOn : WORDS.ruleOff },
-      h('input', { type: 'checkbox', role: 'switch', checked: r.on, 'aria-label': `${r.name}: ${r.on ? WORDS.ruleOn : WORDS.ruleOff}`, onchange: async (e) => {
-        await api('rule-switch', { params: { rule: r.id }, body: { on: !!e.target.checked } });
-        await paintRules();
-      } }), h('span.knob')) : null);
-}
-async function ruleSheet(r) {
-  if (!S.people) S.people = (await api('people').catch(() => ({ people: [] }))).people;
-  const v = r || { name: '', when: { kind: 'words', words: [] }, toWhom: 'new', numbers: S.numbers.map((n) => n.id), text: '', assign: null, stage: null };
-  const name = h('input.field', { type: 'text', maxLength: 200, value: v.name, 'aria-label': 'Name' });
-  const kind = h('select.field', { 'aria-label': 'When', onchange: () => (words.hidden = val(kind) !== 'words') }, Object.entries(WORDS.whenKinds).map(([k, w]) => h('option', { value: k, selected: v.when.kind === k }, w)));
-  const words = h('input.field', { type: 'text', value: v.when.words.join(', '), placeholder: 'price, rate, kitne ka', 'aria-label': 'Words', hidden: v.when.kind !== 'words' });
-  const toWhom = h('select.field', { 'aria-label': 'To whom' }, Object.entries(WORDS.toWhom).map(([k, w]) => h('option', { value: k, selected: v.toWhom === k }, w)));
-  const nums = S.numbers.map((n) => h('input', { type: 'checkbox', value: n.id, checked: v.numbers.includes(n.id) }));
-  const text = h('textarea.field', { rows: 4, maxLength: 4000, value: v.text || '', 'aria-label': 'Then send' });
-  const assign = h('select.field', { 'aria-label': WORDS.assign }, h('option', { value: '' }, WORDS.nobody), (S.people || []).filter((p) => p.inDesk).map((p) => h('option', { value: p.id, selected: v.assign === p.id }, p.name)));
-  const stage = h('select.field', { 'aria-label': 'Stage' }, h('option', { value: '' }, '—'), Object.entries(WORDS.stages).map(([k, w]) => h('option', { value: k, selected: v.stage === k }, w)));
-  const body = () => ({
-    name: val(name).trim(), when: { kind: val(kind), words: val(kind) === 'words' ? val(words).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 50) : [] },
-    toWhom: val(toWhom), numbers: nums.filter((x) => x.checked).map((x) => x.value), text: val(text) || null, ...(val(assign) ? { assign: val(assign) } : {}), ...(val(stage) ? { stage: val(stage) } : {}),
-  });
-  const row = (label, ...kids) => h('label.field-row', h('span.field-label', label), ...kids);
-  sheet(r ? r.name || WORDS.rules : WORDS.addRule,
-    h('form.stack', { onsubmit: async () => {
-      if (!val(name).trim()) return toast('Give the rule a name.');
-      await api(r ? 'rule-edit' : 'rule-add', { ...(r ? { params: { rule: r.id } } : {}), body: body() });
-      closeSheet();
-      await paintRules();
-    } },
-    row('Name', name), row('When', kind, words), row('To whom', toWhom),
-    S.numbers.length > 1 ? h('fieldset.field-row', h('legend.field-label', WORDS.numbers), S.numbers.map((n, i) => h('label.check', nums[i], h('span', n.label)))) : null,
-    row('Then send this exact text', text), row(WORDS.assign, assign), row('Stage', stage),
-    r && r.when.kind === 'pick' ? h('div.field-row', h('span.field-label', 'Tia picks'), h('select.field', { 'aria-label': 'Tia picks', disabled: r.picksUnchanged < 10 && r.mode !== 'auto', onchange: async (e) => {
-      await api('rule-mode', { params: { rule: r.id }, body: { mode: e.target.value } });
-    } }, Object.entries(WORDS.pickMode).map(([k, w]) => h('option', { value: k, selected: r.mode === k }, w))), r.picksUnchanged < 10 ? h('p.muted', WORDS.pickModeLater) : null) : null,
-    h('div.sheet-acts',
-      h('button.btn', { type: 'submit' }, WORDS.save),
-      r && r.state === 'draft' ? h('button.btn.primary', { type: 'button', onclick: async () => {
-        await api('rule-approve', { params: { rule: r.id }, body: { version: r.version, hash: r.textHash || '' } });
-        closeSheet();
-        await paintRules();
-      } }, WORDS.approve) : null,
-      r ? h('button.btn.ghost.danger-text', { type: 'button', onclick: async () => (await api('rule-delete', { params: { rule: r.id }, body: {} }), closeSheet(), paintRules()) }, 'Delete') : null)));
-}
-
-// ---------- Settings (the owner's) ----------
-export async function paintSettings() {
-  const pane = S.panes.pagePane;
-  delete S.panes.listPane.dataset.built;
-  const [{ numbers }, { settings }, { people }] = await Promise.all([api('numbers'), api('settings'), api('people')]);
-  S.numbers = numbers;
-  S.people = people;
-  const fold = (title, open, ...kids) => h('details.fold.panel', { open }, h('summary.fold-head', title), h('div.fold-body', ...kids));
-  fill(pane,
-    h('header.top', h('a.btn.icon.back', { href: '#/', 'aria-label': WORDS.app, title: WORDS.app }, icon('back')), h('h1.top-title', WORDS.settings)),
-    h('div.page-body',
-      fold(WORDS.numbers, true, numbers.map((n) => numberRow(n, settings)),
-        h('div.acts', h('button.btn.primary', { type: 'button', onclick: linkSheet }, WORDS.linkWhatsApp),
-          h('details.fold.inner', h('summary.fold-head.small', WORDS.more), h('button.menu-item', { type: 'button', onclick: apiSheet }, WORDS.connectApi)))),
-      fold(WORDS.people, false, people.filter((p) => p.role !== 'owner').map(personRow)),
-      fold(WORDS.business, false, businessForm(settings)),
-      fold(WORDS.hours, false, hoursForm(settings)),
-      fold(WORDS.more, false, moreForm(settings))));
-}
-const STATE_WORDS = { new: 'Not linked yet', linking: 'Linking', open: 'Linked', retrying: 'Connecting again', ended: 'Ended', relink: 'Link WhatsApp again', token: 'Needs a new token' };
-function numberRow(n, settings) {
-  return h('div.num-row',
-    h('div.num-head', h('span.row-name', n.label), h('span.tag', n.kind === 'qr' ? 'QR' : 'API'), h(`span.st.st-${n.state === 'open' ? 'ok' : ['ended', 'relink', 'token'].includes(n.state) ? 'bad' : 'wait'}`, STATE_WORDS[n.state])),
-    n.phone ? h('div.muted', `+${n.phone}`) : null,
-    n.kind === 'api' && n.sentThisMonth != null ? h('div.muted', WORDS.freeLine(n.sentThisMonth)) : null,
-    n.kind === 'api' && n.tokenEnds ? h('div.muted', `Token ends ${dayWord(n.tokenEnds)}`) : null,
-    n.kind === 'api' && n.temporary ? h('p.sheet-text.warn-box', WORDS.onTemporary) : null,
-    n.kind === 'api' && n.customGone ? h('p.sheet-text.warn-box', WORDS.customGone) : null,
-    h('div.num-acts',
-      h('select.field.small-field', { 'aria-label': `${n.label}: who sees it`, onchange: async (e) => (await api('number-edit', { params: { number: n.id }, body: { seenBy: e.target.value } }), toast(WORDS.saved)) },
-        Object.entries(WORDS.seenBy).map(([k, w]) => h('option', { value: k, selected: n.seenBy === k }, w))),
-      settings.routing === 'per-number' ? h('select.field.small-field', { 'aria-label': `${n.label}: ${WORDS.routing}`, onchange: async (e) => (await api('number-edit', { params: { number: n.id }, body: { routeTo: e.target.value || null } }), toast(WORDS.saved)) },
-        h('option', { value: '' }, WORDS.nobody), (S.people || []).filter((p) => p.inDesk).map((p) => h('option', { value: p.id, selected: n.routeTo === p.id }, p.name))) : null,
-      n.kind === 'api' && n.state === 'token' ? h('button.btn.small', { type: 'button', onclick: () => tokenSheet(n) }, WORDS.newToken) : null,
-      n.kind === 'api' ? h('button.btn.small', { type: 'button', onclick: async () => {
-        const hook = await api('number-hook', { params: { number: n.id } });
-        sheet(n.label, hookBox(hook.callback, hook.verifyToken));
-      } }, 'Callback address') : null,
-      n.state === 'relink' || n.state === 'new' ? h('button.btn.small', { type: 'button', onclick: () => linkSheet(n) }, WORDS.linkWhatsApp) : null,
-      h('button.btn.small.ghost.danger-text', { type: 'button', onclick: () => sheet(`${WORDS.unlink} ${n.label}`, h('p.sheet-text', WORDS.unlinkSure), h('button.btn.danger', { type: 'button', onclick: async () => {
-        await api('number-unlink', { params: { number: n.id }, body: {} });
-        closeSheet();
-        await paintSettings();
-      } }, WORDS.unlink)) }, WORDS.unlink)));
-}
-/** Needs a new token: a new access token for the same API number, so Meta's callback and the chats stay. */
-function tokenSheet(n) {
-  const token = h('input.field', { name: 'token', type: 'password', autocomplete: 'off', 'aria-label': 'Access token' });
-  const form = h('form.stack', { onsubmit: async () => {
-    await api('number-token', { params: { number: n.id }, body: { token: val(token).trim() } });
-    closeSheet();
-    toast(WORDS.saved);
-    await paintSettings();
-  } }, h('p.sheet-text', WORDS.newTokenHint), h('label.field-row', h('span.field-label', 'Access token'), token),
-  h('button.btn.primary', { type: 'submit' }, WORDS.newToken));
-  sheet(`${WORDS.newToken}: ${n.label}`, form);
-}
-function hookBox(callback, verify) {
-  const copy = (v) => h('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(v).then(() => toast('Copied.')) }, 'Copy');
-  return h('div.stack', h('p.sheet-text', WORDS.apiPaste),
-    h('label.field-row', h('span.field-label', 'Callback URL'), h('div.copy-row', h('input.field', { type: 'text', readOnly: true, value: callback }), copy(callback))),
-    h('label.field-row', h('span.field-label', 'Verify token'), h('div.copy-row', h('input.field', { type: 'text', readOnly: true, value: verify }), copy(verify))));
-}
-
-/** Link WhatsApp: the card that says what the QR way means, then the code on a phone or the QR on a wide screen. */
-export function linkSheet(existing = null) {
-  const byCode = { on: coarse() };
-  const label = h('input.field', { type: 'text', maxLength: 60, value: existing?.label || 'WhatsApp', 'aria-label': 'Name of this number' });
-  const phone = h('input.field', { type: 'tel', inputMode: 'numeric', autocomplete: 'tel', placeholder: '91 98765 43210', value: existing?.phone || '', 'aria-label': 'Phone number with the country code' });
-  const box = h('div.stack');
-  const paint = () => fill(box,
-    h('p.sheet-text.warn-box', WORDS.qrCard),
-    existing?.phone ? h('p.sheet-text', WORDS.relinkOwn(existing.phone)) : null,
-    h('label.field-row', h('span.field-label', 'Name of this number'), label),
-    byCode.on ? h('label.field-row', h('span.field-label', 'Phone number with the country code'), phone) : null,
-    h('button.btn.primary', { type: 'button', onclick: start }, byCode.on ? 'Get the code' : 'Show the QR'),
-    h('button.linkish', { type: 'button', onclick: () => ((byCode.on = !byCode.on), paint()) }, byCode.on ? WORDS.byQr : WORDS.byPhone));
-  async function start() {
-    const digits = val(phone).replace(/\D/g, '');
-    if (byCode.on && !/^[1-9][0-9]{5,14}$/.test(digits)) return toast('Type the number with its country code, digits only.');
-    // Link again: the same number (its phone comes back to it); a new one would be refused as the phone of another.
-    const { number } = await api('number-link', { body: { label: val(label).trim() || 'WhatsApp', ...(byCode.on ? { phone: digits } : {}), ...(existing?.id ? { number: existing.id } : {}) } });
-    S.linking = { number, box, state: 'connecting', phone: existing?.phone || null };
-    fill(box, h('p.muted', 'Connecting…'));
-    if (S.pendingLinking && S.pendingLinking.number === number) showLinking(S.pendingLinking);
-  }
-  paint();
-  sheet(WORDS.linkWhatsApp, box);
-}
-/** A Linking record from the live socket: the QR to scan, the code to type, or the end. */
-export function showLinking(l) {
-  S.pendingLinking = l;
-  if (!S.linking || S.linking.number !== l.number) return;
-  const box = S.linking.box;
-  if (l.state === 'qr' && l.qr) {
-    const canvas = h('canvas.qr', { role: 'img', 'aria-label': 'QR code to scan with WhatsApp' });
-    drawQr(canvas, l.qr);
-    fill(box, h('p.sheet-text', WORDS.qrHint), canvas);
-  } else if (l.state === 'code' && l.code) {
-    fill(box, h('p.sheet-text', WORDS.codeHint), h('div.pair-code', { 'aria-label': `Code ${l.code.split('').join(' ')}` }, l.code.length === 8 ? `${l.code.slice(0, 4)}-${l.code.slice(4)}` : l.code));
-  } else if (l.state === 'open') {
-    fill(box, h('p.sheet-text.ok-text', WORDS.linked), h('button.btn.primary', { type: 'button', onclick: () => (closeSheet(), paintSettings()) }, WORDS.close));
-    S.linking = null;
-  } else if (l.state === 'ended') {
-    fill(box, h('p.sheet-text', S.linking.phone ? WORDS.relinkEnded(S.linking.phone) : WORDS.linkEnded));
-    S.linking = null;
-  } else fill(box, h('p.muted', l.state === 'retrying' ? 'Connecting again…' : 'Connecting…'));
-}
-function apiSheet() {
-  const f = (name, label, type = 'text') => h('label.field-row', h('span.field-label', label), h('input.field', { name, type, autocomplete: 'off', 'aria-label': label }));
-  const box = h('div.stack');
-  const form = h('form.stack', { onsubmit: async () => {
-    const v = (n) => val(form.querySelector(`input[name=${n}]`)).trim();
-    const out = await api('number-api', { body: { label: v('label') || 'WhatsApp API', phoneNumberId: v('phoneNumberId'), token: v('token'), appSecret: v('appSecret') } });
-    fill(box, out.number.temporary ? h('p.sheet-text.warn-box', WORDS.onTemporary) : null, hookBox(out.callback, out.verifyToken));
-  } }, f('label', 'Name of this number'), f('phoneNumberId', 'Phone number ID'), f('token', 'Access token', 'password'), f('appSecret', 'App secret', 'password'),
-  h('button.btn.primary', { type: 'submit' }, WORDS.connectApi));
-  fill(box, h('ul.ways', WORDS.ways.map((w) => h('li', w))), form);
-  sheet(WORDS.connectApi, box);
-}
-function personRow(p) {
-  return h('div.num-row',
-    h('div.num-head', h('span.row-name', p.name), p.inDesk ? h('span.tag', 'In Desk') : null, h('span.muted', p.linked ? 'Telegram linked' : 'Telegram not linked')),
-    h('div.num-acts',
-      p.inDesk
-        ? [h('button.btn.small', { type: 'button', onclick: async () => {
-          const out = await api('person-link', { params: { person: p.id }, body: {} });
-          if (out.sent) toast(WORDS.linkSent);
-          else sheet(WORDS.sendLink, h('p.sheet-text', WORDS.copyLink), h('input.field', { type: 'text', readOnly: true, value: out.link || '' }));
-        } }, WORDS.sendLink),
-        h('button.btn.small', { type: 'button', onclick: () => devicesSheet(p) }, `${WORDS.devices} (${p.devices})`),
-        h('button.btn.small.ghost', { type: 'button', onclick: async () => (await api('person-remove', { params: { person: p.id }, body: {} }), paintSettings()) }, WORDS.remove)]
-        : h('button.btn.small', { type: 'button', onclick: async () => (await api('person-add', { params: { person: p.id }, body: {} }), paintSettings()) }, WORDS.addToDesk)));
-}
-async function devicesSheet(p) {
-  const { devices } = await api('devices', { params: { person: p.id } });
-  sheet(`${WORDS.devices}: ${p.name}`, devices.length ? h('div.menu', devices.map((d) => h('div.num-row', h('div.num-head', h('span.row-name', d.label || 'Device'), h('span.muted', timeWord(d.lastUsed))),
-    h('button.btn.small', { type: 'button', onclick: async () => (await api('device-end', { params: { device: d.id }, body: {} }), closeSheet(), paintSettings()) }, WORDS.endDevice)))) : h('p.muted', 'No device is signed in.'));
-}
-const saveSettings = (settings, patch) => api('settings-save', { body: { ...settings, ...patch } }).then(({ settings: s }) => (Object.assign(settings, s), toast(WORDS.saved)));
-function businessForm(settings) {
-  const t = h('textarea.field', { rows: 5, maxLength: 8000, value: settings.business, 'aria-label': WORDS.business, placeholder: 'Hours, address, prices you want said' });
-  return h('form.stack', { onsubmit: () => saveSettings(settings, { business: t.value }) }, h('p.muted', 'Tia may use this text in her drafts.'), t, h('button.btn', { type: 'submit' }, WORDS.save));
-}
-// This browser's time zone ("Asia/Kolkata"): the default of Opening hours, not a time shown.
-const browserZone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
-function hoursForm(settings) {
-  const zone = h('input.field', { type: 'text', maxLength: 64, value: settings.hours.zone || browserZone(), 'aria-label': 'Time zone' });
-  const rows = WORDS.days.map((name, day) => {
-    const d = settings.hours.days.find((x) => x.day === day);
-    return { day, name, from: h('input.field', { type: 'time', value: d?.from || '', 'aria-label': `${name} from` }), to: h('input.field', { type: 'time', value: d?.to || '', 'aria-label': `${name} to` }) };
-  });
-  return h('form.stack', { onsubmit: () => saveSettings(settings, { hours: { zone: val(zone).trim(), days: rows.filter((r) => val(r.from) && val(r.to)).map((r) => ({ day: r.day, from: val(r.from), to: val(r.to) })) } }) },
-    h('label.field-row', h('span.field-label', 'Time zone'), zone),
-    rows.map((r) => h('div.day-row', h('span.day-name', r.name), r.from, h('span.muted', 'to'), r.to)),
-    h('p.muted', 'A day left empty is closed.'), h('button.btn', { type: 'submit' }, WORDS.save));
-}
-function moreForm(settings) {
-  const confirm = h('input.field', { type: 'text', 'aria-label': 'Name of this computer' });
-  return h('div.stack',
-    h('label.toggle', h('input', { type: 'checkbox', checked: settings.tiaDrafts, onchange: (e) => saveSettings(settings, { tiaDrafts: !!e.target.checked }) }), h('span', WORDS.tiaDrafts)),
-    h('label.field-row', h('span.field-label', WORDS.routing), h('select.field', { onchange: (e) => saveSettings(settings, { routing: e.target.value }).then(() => paintSettings()) },
-      Object.entries(WORDS.routings).map(([k, w]) => h('option', { value: k, selected: settings.routing === k }, w)))),
-    h('a.menu-item', { href: callUrl('export'), download: 'desk-export.json' }, WORDS.exportAll),
-    h('details.fold.inner', h('summary.fold-head.small.danger-text', WORDS.deleteData),
-      h('p.sheet-text', WORDS.deleteDataSure(null)), confirm,
-      h('button.btn.danger', { type: 'button', onclick: async () => {
-        await api('data-delete', { body: { computer: val(confirm).trim() } });
-        toast('Deleted.');
-        go('#/');
-      } }, WORDS.deleteData)));
 }
 
 // ---------- Sign-in ----------
@@ -1050,11 +883,12 @@ export async function signInWith(token) {
 // ---------- live changes ----------
 let soon = null;
 function changed(change) {
+  hooked('change', change);
   clearTimeout(soon);
   soon = setTimeout(() => {
     const scr = S.root?.dataset.screen;
-    if (scr === 'rules' && change.kind === 'rule') return paintRules();
-    if (scr === 'settings' && ['number', 'people', 'link'].includes(change.kind)) return paintSettings();
+    if (scr === 'rules' && change.kind === 'rule') return mods.rules?.paintRules();
+    if (scr === 'settings' && ['number', 'people', 'link'].includes(change.kind)) return mods.settings?.paintSettings();
     if (scr === 'inbox' || scr === 'chat') {
       paintInbox();
       if (S.chatId && (!change.id || change.id === S.chatId || change.kind !== 'chat')) openChat(S.chatId);
@@ -1063,7 +897,11 @@ function changed(change) {
 }
 export function onLive(msg) {
   if (msg && msg.change) changed(msg.change);
-  if (msg && msg.linking) showLinking(msg.linking);
+  if (msg && msg.linking) {
+    // Kept for a Link sheet that opens after it came.
+    S.pendingLinking = msg.linking;
+    mods.settings?.showLinking(msg.linking);
+  }
 }
 function connectLive() {
   if (typeof WebSocket !== 'function' || typeof location === 'undefined') return;
@@ -1110,9 +948,12 @@ export async function boot(root) {
     const me = await api('me');
     S.me = me.me;
     S.numbers = me.numbers;
+    S.channels = me.channels || [];
+    S.pages = me.pages || [];
   } catch {
     if (!S.me) return paintSignin();
   }
+  for (const p of S.pages.filter((x) => x.eager)) await loadModule(p.module).catch(() => toast(WORDS.failed));
   shell();
   if (typeof window !== 'undefined' && window.addEventListener) {
     // Another screen: a sheet of the one before (a contact, a link) does not stay open over it.
@@ -1126,196 +967,6 @@ export async function boot(root) {
   }
   connectLive();
   await route();
-}
-
-// ---------- QR (a QR code drawn from Desk's QR string; byte mode, level L, the mask chosen as qrcode-terminal chooses) ----------
-const RS_L = [[1, 26, 19], [1, 44, 34], [1, 70, 55], [1, 100, 80], [1, 134, 108], [2, 86, 68], [2, 98, 78], [2, 121, 97], [2, 146, 116], [2, 86, 68, 2, 87, 69], [4, 101, 81], [2, 116, 92, 2, 117, 93], [4, 133, 107], [3, 145, 115, 1, 146, 116], [5, 109, 87, 1, 110, 88], [5, 122, 98, 1, 123, 99], [1, 135, 107, 5, 136, 108], [5, 150, 120, 1, 151, 121], [3, 141, 113, 4, 142, 114], [3, 135, 107, 5, 136, 108], [4, 144, 116, 4, 145, 117], [2, 139, 111, 7, 140, 112], [4, 151, 121, 5, 152, 122], [6, 147, 117, 4, 148, 118], [8, 132, 106, 4, 133, 107], [10, 142, 114, 2, 143, 115], [8, 152, 122, 4, 153, 123], [3, 147, 117, 10, 148, 118], [7, 146, 116, 7, 147, 117], [5, 145, 115, 10, 146, 116], [13, 145, 115, 3, 146, 116], [17, 145, 115], [17, 145, 115, 1, 146, 116], [13, 145, 115, 6, 146, 116], [12, 151, 121, 7, 152, 122], [6, 151, 121, 14, 152, 122], [17, 152, 122, 4, 153, 123], [4, 152, 122, 18, 153, 123], [20, 147, 117, 4, 148, 118], [19, 148, 118, 6, 149, 119]];
-const EXP = new Array(512);
-const LOG = new Array(256);
-for (let i = 0, x = 1; i < 255; i++, x = (x << 1) ^ (x & 0x80 ? 0x11d : 0)) {
-  EXP[i] = x;
-  LOG[x] = i;
-}
-for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
-const blocksOf = (t) => {
-  const r = RS_L[t - 1];
-  const out = [];
-  for (let i = 0; i < r.length; i += 3) for (let j = 0; j < r[i]; j++) out.push({ total: r[i + 1], data: r[i + 2] });
-  return out;
-};
-function ecc(data, n) {
-  let gen = [1];
-  for (let i = 0; i < n; i++) {
-    const next = new Array(gen.length + 1).fill(0);
-    for (let j = 0; j < gen.length; j++) {
-      next[j] ^= gen[j];
-      next[j + 1] ^= gen[j] && EXP[LOG[gen[j]] + i];
-    }
-    gen = next;
-  }
-  const rem = [...data, ...new Array(n).fill(0)];
-  for (let i = 0; i < data.length; i++) {
-    const c = rem[i];
-    if (c) for (let j = 0; j < gen.length; j++) rem[i + j] ^= gen[j] && EXP[LOG[gen[j]] + LOG[c]];
-  }
-  return rem.slice(data.length);
-}
-const bch = (data, g, bits) => {
-  let d = data << bits;
-  const len = (x) => (x ? 32 - Math.clz32(x) : 0);
-  while (len(d) - len(g) >= 0) d ^= g << (len(d) - len(g));
-  return (data << bits) | d;
-};
-const MASKS = [(i, j) => (i + j) % 2 === 0, (i) => i % 2 === 0, (i, j) => j % 3 === 0, (i, j) => (i + j) % 3 === 0, (i, j) => (Math.floor(i / 2) + Math.floor(j / 3)) % 2 === 0, (i, j) => ((i * j) % 2) + ((i * j) % 3) === 0, (i, j) => (((i * j) % 2) + ((i * j) % 3)) % 2 === 0, (i, j) => (((i * j) % 3) + ((i + j) % 2)) % 2 === 0];
-const alignAt = (t) => {
-  if (t === 1) return [];
-  const n = Math.floor(t / 7) + 2;
-  const step = t === 32 ? 26 : Math.ceil((t * 4 + 4) / (n * 2 - 2)) * 2;
-  const out = [6];
-  for (let p = t * 4 + 10; out.length < n; p -= step) out.splice(1, 0, p);
-  return out;
-};
-/** The QR code of `text` (byte mode, level L): rows of true (dark) and false. */
-export function qrMatrix(text) {
-  const bytes = [...new TextEncoder().encode(String(text))];
-  let t = 1;
-  for (; t <= 40; t++) {
-    const cap = blocksOf(t).reduce((a, b) => a + b.data, 0) * 8;
-    if (4 + (t < 10 ? 8 : 16) + bytes.length * 8 <= cap) break;
-  }
-  if (t > 40) throw new Error('too long for a QR code');
-  const blocks = blocksOf(t);
-  const cap = blocks.reduce((a, b) => a + b.data, 0) * 8;
-  const bits = [];
-  const put = (v, n) => {
-    for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1);
-  };
-  put(4, 4);
-  put(bytes.length, t < 10 ? 8 : 16);
-  for (const b of bytes) put(b, 8);
-  if (bits.length + 4 <= cap) put(0, 4);
-  while (bits.length % 8) bits.push(0);
-  for (let pad = 0; bits.length < cap; pad ^= 1) put(pad ? 0x11 : 0xec, 8);
-  const words = [];
-  for (let i = 0; i < bits.length; i += 8) words.push(parseInt(bits.slice(i, i + 8).join(''), 2));
-  let off = 0;
-  const dc = blocks.map((b) => words.slice(off, (off += b.data)));
-  const ec = blocks.map((b, i) => ecc(dc[i], b.total - b.data));
-  const data = [];
-  for (let i = 0; i < Math.max(...dc.map((d) => d.length)); i++) for (const d of dc) if (i < d.length) data.push(d[i]);
-  for (let i = 0; i < Math.max(...ec.map((d) => d.length)); i++) for (const d of ec) if (i < d.length) data.push(d[i]);
-  const size = t * 4 + 17;
-  const build = (test, mask) => {
-    const m = Array.from({ length: size }, () => new Array(size).fill(null));
-    const probe = (row, col) => {
-      for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
-        if (row + r < 0 || row + r >= size || col + c < 0 || col + c >= size) continue;
-        m[row + r][col + c] = (r >= 0 && r <= 6 && (c === 0 || c === 6)) || (c >= 0 && c <= 6 && (r === 0 || r === 6)) || (r >= 2 && r <= 4 && c >= 2 && c <= 4);
-      }
-    };
-    probe(0, 0);
-    probe(size - 7, 0);
-    probe(0, size - 7);
-    const pos = alignAt(t);
-    for (const r of pos) for (const c of pos) {
-      if (m[r][c] !== null) continue;
-      for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) m[r + y][c + x] = Math.abs(y) === 2 || Math.abs(x) === 2 || (y === 0 && x === 0);
-    }
-    for (let i = 8; i < size - 8; i++) {
-      if (m[i][6] === null) m[i][6] = i % 2 === 0;
-      if (m[6][i] === null) m[6][i] = i % 2 === 0;
-    }
-    const info = bch((1 << 3) | mask, 0x537, 10) ^ 0x5412;
-    for (let i = 0; i < 15; i++) {
-      const on = !test && ((info >> i) & 1) === 1;
-      if (i < 6) m[i][8] = on;
-      else if (i < 8) m[i + 1][8] = on;
-      else m[size - 15 + i][8] = on;
-      if (i < 8) m[8][size - i - 1] = on;
-      else if (i < 9) m[8][15 - i] = on;
-      else m[8][14 - i] = on;
-    }
-    m[size - 8][8] = !test;
-    if (t >= 7) {
-      const tb = bch(t, 0x1f25, 12);
-      for (let i = 0; i < 18; i++) {
-        const on = !test && ((tb >> i) & 1) === 1;
-        m[Math.floor(i / 3)][(i % 3) + size - 11] = on;
-        m[(i % 3) + size - 11][Math.floor(i / 3)] = on;
-      }
-    }
-    let row = size - 1;
-    let inc = -1;
-    let bit = 7;
-    let byte = 0;
-    for (let col = size - 1; col > 0; col -= 2) {
-      if (col === 6) col--;
-      for (;;) {
-        for (let c = 0; c < 2; c++) {
-          if (m[row][col - c] !== null) continue;
-          let dark = byte < data.length && ((data[byte] >>> bit) & 1) === 1;
-          if (MASKS[mask](row, col - c)) dark = !dark;
-          m[row][col - c] = dark;
-          if (--bit === -1) {
-            byte++;
-            bit = 7;
-          }
-        }
-        row += inc;
-        if (row < 0 || row >= size) {
-          row -= inc;
-          inc = -inc;
-          break;
-        }
-      }
-    }
-    return m;
-  };
-  let best = 0;
-  let low = Infinity;
-  for (let k = 0; k < 8; k++) {
-    const p = lost(build(true, k));
-    if (p < low) {
-      low = p;
-      best = k;
-    }
-  }
-  return build(false, best);
-}
-// The penalty of a mask, the way qrcode-terminal (and the encoder it vendors) counts it, so both draw the same code.
-function lost(m) {
-  const n = m.length;
-  let p = 0;
-  let dark = 0;
-  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
-    let same = 0;
-    for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) {
-      if ((y || x) && r + y >= 0 && r + y < n && c + x >= 0 && c + x < n && m[r + y][c + x] === m[r][c]) same++;
-    }
-    if (same > 5) p += 3 + same - 5;
-    if (m[r][c]) dark++;
-    if (r < n - 1 && c < n - 1) {
-      const k = m[r][c] + m[r + 1][c] + m[r][c + 1] + m[r + 1][c + 1];
-      if (k === 0 || k === 4) p += 3;
-    }
-    if (c < n - 6 && m[r][c] && !m[r][c + 1] && m[r][c + 2] && m[r][c + 3] && m[r][c + 4] && !m[r][c + 5] && m[r][c + 6]) p += 40;
-    if (r < n - 6 && m[r][c] && !m[r + 1][c] && m[r + 2][c] && m[r + 3][c] && m[r + 4][c] && !m[r + 5][c] && m[r + 6][c]) p += 40;
-  }
-  return p + (Math.abs((100 * dark) / n / n - 50) / 5) * 10;
-}
-function drawQr(canvas, text) {
-  const m = qrMatrix(text);
-  const scale = 6;
-  const quiet = 4;
-  const px = (m.length + quiet * 2) * scale;
-  canvas.width = px;
-  canvas.height = px;
-  const g = canvas.getContext?.('2d');
-  if (!g) return;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, px, px);
-  g.fillStyle = '#000000';
-  m.forEach((row, r) => row.forEach((on, c) => on && g.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale)));
 }
 
 if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {

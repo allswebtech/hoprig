@@ -675,7 +675,9 @@ export function createTimeline(o) {
       case 'setup-line': {
         // "Say how to work, in the chat": what a change did, one quiet line; Undo puts back the newest one.
         const had = setupLines.get(ev.id);
-        const undo = ev.undo === true ? h('span.chat-note-act', ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: (e) => setupUndo(ev.id, e.currentTarget || e.target) }, 'Undo')) : null;
+        // `open`: a page of the dashboard, for what is his own typing (a key, a sign-in, a password).
+        const page = typeof ev.open === 'string' && ev.open.startsWith('#/') ? h('span.chat-note-act', ' ', h('a.btn.secondary.chat-note-btn', { href: ev.open.startsWith('#/m/') ? ev.open : link(ev.open) }, 'Open the page')) : null;
+        const undo = ev.undo === true ? h('span.chat-note-act', ' ', h('button.btn.secondary.chat-note-btn', { type: 'button', onclick: (e) => setupUndo(ev.id, e.currentTarget || e.target) }, 'Undo')) : page;
         if (had) {
           fill(had, ev.text, undo);
           return null;

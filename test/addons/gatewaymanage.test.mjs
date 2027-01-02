@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { runConfirmed } from '../../src/assistant/confirmed.mjs';
 import { gatewayManageFeature, accountView, errorWords } from '../../src/addons/gatewaymanage.mjs';
 import { CLI_TOKEN, LINK_CODE, SECRET, fakeManage } from '../gateway/fakemanage.mjs';
 
@@ -80,7 +81,7 @@ test('test, off and on, and remove act on the account, each only on a press that
 test('Tia\'s caller is refused on every route and nothing reaches the gateway; another gateway is not managed', async () => {
   const s = await setup();
   try {
-    const paths = [['GET', 'accounts'], ['GET', 'limits'], ['GET', 'providers'], ['GET', 'combos'], ['GET', 'combos/options'], ['GET', 'keys'], ['POST', 'accounts/p1/test'], ['POST', 'accounts/p1/on'], ['POST', 'accounts/p1/remove'], ['POST', 'add/key'], ['POST', 'add/code'], ['POST', 'add/poll'], ['POST', 'add/link'], ['POST', 'add/finish'], ['POST', 'add/cancel'], ['POST', 'combos/make'], ['POST', 'combos/c1/remove'], ['POST', 'keys/k1/remove'], ['POST', 'open'], ['GET', 'free'], ['POST', 'free/use']];
+    const paths = [['GET', 'accounts'], ['GET', 'limits'], ['GET', 'providers'], ['GET', 'combos/options'], ['GET', 'keys'], ['POST', 'accounts/p1/test'], ['POST', 'accounts/p1/on'], ['POST', 'accounts/p1/remove'], ['POST', 'add/key'], ['POST', 'add/code'], ['POST', 'add/poll'], ['POST', 'add/link'], ['POST', 'add/finish'], ['POST', 'add/cancel'], ['POST', 'combos/make'], ['POST', 'combos/c1/remove'], ['POST', 'keys/k1/remove'], ['POST', 'open'], ['GET', 'free'], ['POST', 'free/use']];
     const count = s.gw.state.calls.length;
     for (const [m, p] of paths) await assert.rejects(s.route(m, `${T}/${p}`)({ confirm: 'box2', on: true }, 'self'), (e) => e.status === 403, `${m} ${p}`);
     assert.equal(s.gw.state.calls.length, count);
@@ -92,6 +93,34 @@ test('Tia\'s caller is refused on every route and nothing reaches the gateway; a
   }
 });
 const feature_count = (p) => p.length;
+
+test('her combo writes pass only on a card for that very act; the names are read without one', async () => {
+  const s = await setup();
+  try {
+    const make = (body) => s.route('POST', `${T}/combos/make`)({ confirm: 'box2', ...body }, 'self');
+    const remove = (id) => s.route('POST', `${T}/combos/${id}/remove`)({ confirm: 'box2' }, 'self');
+    const card = (value, fn, more = {}) => runConfirmed({ id: 'c_1', tool: 'hoprig_act', input: { act: 'gateway-combo', item: 'trouteai', value, ...more } }, fn);
+    s.gw.state.combos.splice(0, Infinity, { id: 'c1', name: 'spare', models: ['a/x'], strategy: 'priority', secretish: 'no' }, { id: 'c2', name: 'main', models: ['a/y'], strategy: 'priority' });
+    assert.deepEqual((await s.route('GET', `${T}/combos`)({}, 'self')).combos[0], { id: 'c1', name: 'spare', models: ['a/x'] });
+    const wrong = [
+      () => make({ name: 'spare' }),
+      () => runConfirmed({ id: 'c_2', tool: 'hoprig_act', input: { act: 'provider-check', item: 'trouteai' } }, () => make({ name: 'spare' })),
+      () => card({ name: 'other' }, () => make({ name: 'spare' })),
+      () => card({ name: 'spare', models: ['a/x'] }, () => make({ name: 'spare', models: ['a/y'] })),
+      () => card({ name: 'spare' }, () => make({ name: 'spare' }), { item: 'gw2' }),
+      () => card({ name: 'spare', remove: true }, () => make({ name: 'spare' })),
+      () => remove('c1'),
+      () => card({ name: 'spare' }, () => remove('c1')),
+      () => card({ name: 'spare', remove: true }, () => remove('c2')),
+    ];
+    for (const [i, run] of wrong.entries()) await assert.rejects(async () => run(), (e) => e.status === 403, String(i));
+    assert.equal(s.gw.state.combos.length, 2);
+    await card({ name: 'spare', remove: true }, () => remove('c1'));
+    assert.deepEqual(s.gw.state.combos.map((c) => c.id), ['c2']);
+  } finally {
+    await s.close();
+  }
+});
 
 test('no answer holds a key, a token or a stored sign-in, whatever the gateway sends', async () => {
   const s = await setup({ catalog: [{ id: 'openai', name: 'OpenAI', category: 'api', flow: 'api-key', website: 'https://openai.com' }] });

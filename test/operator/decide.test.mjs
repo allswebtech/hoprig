@@ -519,6 +519,9 @@ test('HLOG-4 a call that failed: the row keeps its short reason, never a key or 
     [`API Error: 529 {"error":{"type":"overloaded_error","message":"${KEY}"}}`, /\(the provider answered 529: it is overloaded\)/],
     [`Invalid API key ${KEY} · Please run /login`, /\(the provider refused the sign-in\)/],
     ['spawn claude ENOENT', /\(Claude Code could not start\)/],
+    [`the model turn ended (1) without an answer: You've hit your 5-hour limit · resets 5pm ${KEY}`, /\(the provider is at its usage limit\)/],
+    [`Fable 5.2 requires usage credits. ${KEY}`, /\(the provider is at its usage limit\)/],
+    [`There's an issue with the selected model (x). ${KEY}`, /\(the provider does not serve the model\)/],
     [`something else ${KEY}`, /\(the call failed\)/],
   ];
   for (const [error, want] of cases) {
@@ -534,6 +537,19 @@ test('HLOG-4 a call that failed: the row keeps its short reason, never a key or 
     assert.doesNotMatch(JSON.stringify(kept), /sk-ant|error_|message/, 'nothing of the body in the record');
     assert.equal(kept.fault, want.source.replace(/^\\\(|\\\)$/g, '').replace(/\\/g, ''), 'the record keeps the same short reason');
   }
+});
+
+test('a call that failed: its cause goes to the dashboard\'s log, masked', async (t) => {
+  const logged = [];
+  t.mock.method(console, 'error', (s) => logged.push(String(s)));
+  const secret = 'Q7'.repeat(20);
+  const r = rig({ m: model(new Error(`weird fault sk-ant-${'x'.repeat(24)} ${secret} at /home/someone/x/y.js`)), world: { sessions: [limited()] } });
+  await r.ticker.fn();
+  r.clock.t += SETTLE_MS;
+  await r.ticker.fn();
+  const line = logged.find((s) => /a decision call failed/.test(s));
+  assert.match(line, /\(the call failed\): weird fault /);
+  assert.doesNotMatch(line, /sk-ant|Q7Q7|someone/);
 });
 
 test('budgets: past the calls of an hour no call is made and the item is his, with the budget named', async () => {
@@ -775,6 +791,18 @@ test('HLOG-2 a stuck chat or a session Hoprig did not start: no nudge is offered
       await r.ticker.fn();
     }
     assert.equal(lines().filter((l) => /cannot nudge/.test(l.result || '')).length, 1, 'said once');
+    // It moves a little and stalls again: a new rev of the same item. The card says why again; the timeline does not.
+    const rows = lines().length;
+    r.world.sessions = [{ ...s, progressAt: ago(20) }];
+    r.clock.t += 60_000;
+    for (let i = 0; i < 3; i++) {
+      await r.ticker.fn();
+      r.clock.t += SETTLE_MS;
+    }
+    const again = (await r.call('GET', '/api/operator/attention')).items.find((x) => x.kind === 'stuck');
+    assert.notEqual(again.rev, it.rev, 'a new picture of the same item');
+    assert.equal(lines().filter((l) => /cannot nudge/.test(l.result || '')).length, 1, `not written again (${rows} rows before)`);
+    assert.match(Object.values((await r.call('GET', '/api/operator/settings')).his).map((x) => x.words).join(), /cannot nudge/);
   }
   // A session of this computer's own is nudged as before, and its name passes the server's own check.
   const ok = quietB();

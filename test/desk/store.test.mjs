@@ -1,4 +1,4 @@
-// Desk's store (src/desk/store.mjs): schema v1 and its unique keys, forward-only migrations, the search index or its
+// Desk's store (src/desk/store.mjs): schema v2 and its unique keys, forward-only migrations, the search index or its
 // LIKE path, the person filter in the view's one query function, a transport's events stored once, and the
 // sign-ins in their own file. Made-up numbers and people only.
 import assert from 'node:assert/strict';
@@ -21,20 +21,74 @@ let n = 0;
 const fresh = (opts) => S.openStore(path.join(tmp, `s${(n += 1)}.sqlite`), opts);
 const tables = (db) => db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'message_fts_%' ORDER BY name").all().map((r) => r.name);
 
-test('schema v1: the tables it must have, its version, and a second open changes nothing', () => {
+test('schema v2: the tables it must have, its version, and a second open changes nothing', () => {
   const file = path.join(tmp, 'v1.sqlite');
   const s = S.openStore(file);
-  assert.equal(s.version, 1);
+  assert.equal(s.version, 2);
   s.close();
   const db = new DatabaseSync(file);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 2);
   const t = tables(db);
   for (const name of ['number', 'contact', 'identity', 'chat', 'group_member', 'message', 'rule', 'card', 'outbox', 'person', 'setting', 'event']) assert.ok(t.includes(name), name);
   assert.ok(!t.includes('signin') && !t.includes('person_device'), 'no sign-in in the store: a backup of it never carries one');
   db.close();
   const again = S.openStore(file);
-  assert.equal(again.version, 1);
+  assert.equal(again.version, 2);
   again.close();
+});
+
+test('a store of schema v1 with data: copied first, then brought to v2 with every row and reference kept', () => {
+  const file = path.join(tmp, 'old.sqlite');
+  const old = new DatabaseSync(file, { enableForeignKeyConstraints: true });
+  S.migrate(old, S.MIGRATIONS.slice(0, 1));
+  old.exec(`INSERT INTO number (id, kind, label, phone, state_at, created_at) VALUES ('n_aaaaaaaa', 'qr', 'Shop', '919990000001', 1, 1);
+    INSERT INTO contact (id, name, created_at) VALUES ('c_aaaaaaaa', 'Asha', 1);
+    INSERT INTO identity (id, number_id, external_id, contact_id) VALUES ('i_aaaaaaaa', 'n_aaaaaaaa', 'a@lid', 'c_aaaaaaaa');
+    INSERT INTO chat (id, number_id, kind, thread, contact_id, unread) VALUES ('h_aaaaaaaa', 'n_aaaaaaaa', 'direct', 'a@lid', 'c_aaaaaaaa', 2);
+    INSERT INTO message (id, chat_id, direction, sender_id, author, external_id, kind, body, at) VALUES ('m_aaaaaaaa', 'h_aaaaaaaa', 'in', 'i_aaaaaaaa', 'contact', 'E1', 'text', 'kitne ka hai', 5);
+    INSERT INTO card (id, kind, chat_id, body, made_by, created_at) VALUES ('k_aaaaaaaa', 'draft', 'h_aaaaaaaa', 'x', 'tia', 1);
+    INSERT INTO outbox (id, key, chat_id, number_id, author, author_id, body, text_hash, next_at, message_id, created_at) VALUES ('o_aaaaaaaa', 'k1', 'h_aaaaaaaa', 'n_aaaaaaaa', 'person', 'owner', 'ok', 'h', 1, 'm_aaaaaaaa', 1);`);
+  old.close();
+  const s = S.openStore(file);
+  assert.equal(s.version, 2);
+  const v = s.view(S.SYSTEM);
+  const count = (t) => v.get(`SELECT count(*) AS c FROM ${t} WHERE EXISTS (SELECT 1 FROM seen)`).c;
+  for (const t of ['number', 'contact', 'identity', 'chat', 'message', 'card', 'outbox']) assert.equal(Number(count(t)), 1, t);
+  assert.equal(v.get('SELECT unread FROM chat WHERE number_id IN (SELECT id FROM seen)').unread, 2);
+  assert.equal(v.search('kitne').length, 1);
+  // The rebuilt tables take what v1 refused, and still delete what hangs on a number.
+  s.addNumber({ kind: 'api', label: 'Sales' });
+  s.close();
+  const after = new DatabaseSync(file, { enableForeignKeyConstraints: true });
+  assert.equal(after.prepare('PRAGMA foreign_key_check').get(), undefined);
+  after.exec("DELETE FROM number WHERE id = 'n_aaaaaaaa'");
+  for (const t of ['identity', 'chat', 'message', 'card', 'outbox']) assert.equal(after.prepare(`SELECT count(*) c FROM ${t}`).get().c, 0, t);
+  after.close();
+  // The copy taken before is the old file; a second open makes none; deleting data drops it.
+  const copy = S.migrationCopy(file, 1);
+  const was = new DatabaseSync(copy);
+  assert.equal(was.prepare('PRAGMA user_version').get().user_version, 1);
+  assert.equal(was.prepare('SELECT body FROM message').get().body, 'kitne ka hai');
+  was.close();
+  const again = S.openStore(file);
+  again.dropOldCopies();
+  again.close();
+  assert.equal(fs.existsSync(copy), false);
+  assert.equal(fs.existsSync(S.migrationCopy(path.join(tmp, 'v1.sqlite'), 1)), false, 'a new store copies nothing');
+});
+
+test('a public thread: its first writer is its contact, and it is no part of his direct chats', async () => {
+  const s = fresh();
+  const n = s.addNumber({ kind: 'qr', label: 'Shop' });
+  const r = s.ingest({
+    type: 'message', number: n, at: 5,
+    chat: { thread: 'post1/c1', kind: 'public', peer: { externalId: 'u1', name: 'Asha' }, title: 'Our new shop', postRef: 'post1', url: 'https://social.test/p/1' },
+    message: { externalId: 'c1', direction: 'in', from: { externalId: 'u1' }, at: 5, kind: 'text', body: 'price?', subject: 'Re: shop' },
+  });
+  assert.equal(r.kind, 'public');
+  const c = s.view(S.SYSTEM).get('SELECT chat.*, (SELECT subject FROM message WHERE chat_id = chat.id) AS subject FROM chat WHERE number_id IN (SELECT id FROM seen)');
+  assert.deepEqual([c.kind, c.title, c.post_ref, c.url, !!c.contact_id, c.subject], ['public', 'Our new shop', 'post1', 'https://social.test/p/1', true, 'Re: shop']);
+  s.close();
 });
 
 test('migrations go forward only: a file of a newer schema is refused and left as it was', () => {
@@ -42,7 +96,7 @@ test('migrations go forward only: a file of a newer schema is refused and left a
   const db = new DatabaseSync(file);
   db.exec('PRAGMA user_version = 7; CREATE TABLE x (a);');
   db.close();
-  assert.throws(() => S.openStore(file), /newer Hoprig \(schema 7, this one knows 1\)/);
+  assert.throws(() => S.openStore(file), /newer Hoprig \(schema 7, this one knows 2\)/);
   const after = new DatabaseSync(file);
   assert.equal(after.prepare('PRAGMA user_version').get().user_version, 7);
   after.close();
@@ -60,7 +114,7 @@ test('unique keys: a number by its phone, an identity per number and outside id,
   const s = fresh();
   const v = s.view(S.SYSTEM);
   const a = s.addNumber({ kind: 'qr', label: 'Shop', phone: '919990000001' });
-  assert.throws(() => s.addNumber({ kind: 'api', label: 'Shop API', phone: '919990000001' }), /UNIQUE/, 'a number Desk already has by the other kind');
+  assert.throws(() => s.addNumber({ kind: 'api', label: 'Shop API', phone: '919990000001' }), /UNIQUE/, 'a number Inbox already has by the other kind');
   const b = s.addNumber({ kind: 'api', label: 'Shop API', phone: '919990000002' });
   v.run('INSERT INTO identity (id, number_id, external_id) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM seen)', 'i_aaaaaaaa', a, 'x@lid');
   assert.throws(() => v.run('INSERT INTO identity (id, number_id, external_id) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM seen)', 'i_bbbbbbbb', a, 'x@lid'), /UNIQUE/);
@@ -178,7 +232,7 @@ test('ingest: a QR number linked again takes its own phone only; another phone, 
   s.close();
 });
 
-test('ingest refuses what is out of the contract: an unknown event, an unknown key, a number Desk does not have', () => {
+test('ingest refuses what is out of the contract: an unknown event, an unknown key, a number Inbox does not have', () => {
   const s = fresh();
   const num = s.addNumber({ kind: 'api', label: 'API' });
   assert.throws(() => s.ingest({ type: 'typing', number: num, at: 1 }), /not a known event/);

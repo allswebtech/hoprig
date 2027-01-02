@@ -13,7 +13,7 @@ const t = tempWork('field-flow');
 test.after(() => t.cleanup());
 const { makeReport, listReports, reportsDir } = await import('../../src/field/report.mjs');
 const settings = await import('../../src/field/settings.mjs');
-const { sendReports, waitingReports, dontSend, afterReport } = await import('../../src/field/send.mjs');
+const { sendReports, waitingReports, dontSend } = await import('../../src/field/send.mjs');
 const { readInbox, inboxText } = await import('../../src/field/inbox.mjs');
 const { makeWayRound, waitingWayRounds, freshWayRound, checkLines, WAITING_MAX } = await import('../../src/field/wayround.mjs');
 const learn = await import('../../src/field/learn.mjs');
@@ -65,7 +65,6 @@ test('the address is empty by default: nothing is asked and nothing is sent', as
   assert.equal(settings.sendChoice(s), 'never');
   const r = report('get', 'network', Date.now());
   assert.deepEqual(await sendReports([r.id], { lookup, ca: root.cert }), []);
-  assert.deepEqual(await afterReport(r, { lookup, ca: root.cert }), []);
   assert.throws(() => settings.writeFieldSettings({ choice: 'always' }), /set the address first/);
 });
 
@@ -111,7 +110,6 @@ test('an address set but no choice made, or "never": no report is sent and the r
     settings.writeFieldSettings({ sendTo: rx.url, ownNetwork: true });
     const r = report('get', 'network', Date.now());
     assert.deepEqual(await sendReports([r.id], { lookup, ca: root.cert }), []);
-    assert.deepEqual(await afterReport(r, { lookup, ca: root.cert }), []);
     settings.writeFieldSettings({ choice: 'never' });
     const r2 = report('get', 'network', Date.now());
     assert.deepEqual(await sendReports([r.id, r2.id], { lookup, ca: root.cert }), []);
@@ -131,7 +129,7 @@ test('"ask each time": what waits is the report file itself, and Send sends exac
     const waiting = waitingReports();
     assert.deepEqual(waiting.map((x) => x.report.id), [r.id]);
     assert.notEqual(waiting[0].report.id, before.id);
-    assert.deepEqual(await afterReport(r, { lookup, ca: root.cert }), [], '"ask" sends nothing by itself');
+    assert.deepEqual(await fieldFeature({ caller: () => 'page', readJson: async () => ({}) }, { lookup, ca: root.cert }).tick(), [], '"ask" sends nothing by itself');
     assert.equal(rx.got.length, 0);
     const sent = await sendReports([r.id], { lookup, ca: root.cert });
     assert.deepEqual(sent, [{ id: r.id, ok: true, status: 200 }]);
@@ -177,7 +175,7 @@ test('a redirect is not followed, and a send that fails is kept and tried with t
   try {
     settings.writeFieldSettings({ sendTo: rx.url, ownNetwork: true, choice: 'always' }, { now: () => Date.now() - 1000 });
     const a = report('setup', 'terminal-module', Date.now());
-    const r1 = await afterReport(a, { lookup, ca: root.cert });
+    const r1 = await sendReports([a.id], { lookup, ca: root.cert });
     assert.deepEqual(r1, [{ id: a.id, ok: false, status: 302 }]);
     assert.equal(rx.got.length, 1, 'one request: the redirect is an answer, not followed');
     assert.equal(settings.readFieldState().kept[a.id], 1, 'kept for the next send');
@@ -185,15 +183,15 @@ test('a redirect is not followed, and a send that fails is kept and tried with t
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(rx.got.length, 1);
     const b = report('setup', 'terminal-module', Date.now());
-    const r2 = await afterReport(b, { lookup, ca: root.cert });
+    const r2 = await sendReports([b.id], { lookup, ca: root.cert });
     assert.deepEqual(r2.map((x) => x.id), [a.id, b.id], 'the kept one goes first, with the next');
     assert.equal(rx.got.length, 3);
     const c = report('setup', 'terminal-module', Date.now());
-    await afterReport(c, { lookup, ca: root.cert });
+    await sendReports([c.id], { lookup, ca: root.cert });
     assert.equal(settings.readFieldState().answered[a.id], 'given-up', 'three tries, then given up');
     status = 200;
     const d = report('setup', 'terminal-module', Date.now());
-    const r4 = await afterReport(d, { lookup, ca: root.cert });
+    const r4 = await sendReports([d.id], { lookup, ca: root.cert });
     assert.ok(!r4.some((x) => x.id === a.id), 'a given-up report is not tried a fourth time');
     assert.ok(r4.every((x) => x.ok));
     const log = fs.readFileSync(path.join(process.env.HOPRIG_STATE_DIR, 'automation.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => e.automation === 'field');
@@ -328,7 +326,7 @@ test('an address of this computer is refused unless it is marked as on his own n
   try {
     settings.writeFieldSettings({ sendTo: rx.url, ownNetwork: false, choice: 'always' }, { now: () => Date.now() - 1000 });
     const r = report('kit', 'install-failed', Date.now());
-    const out = await afterReport(r, { lookup, ca: root.cert });
+    const out = await sendReports([r.id], { lookup, ca: root.cert });
     assert.deepEqual(out, [{ id: r.id, ok: false, status: null }]);
     assert.equal(rx.got.length, 0, 'no connection was made');
   } finally {

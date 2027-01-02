@@ -108,8 +108,8 @@ test('Desk\'s two folders are held: its WhatsApp links, API tokens, local key an
     'tar czf /tmp/d.tgz ~/.local/state/hoprig/desk', 'grep -r price ~/.local/state/hoprig/desk', 'cd ~/.config/hoprig/desk && cat local.key']) {
     assert.ok(bash(c), c);
   }
-  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(keys, 'local.key') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Desk's WhatsApp links, API tokens and sign-ins/);
-  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(data, 'desk.sqlite') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Desk's customer chats and media/);
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(keys, 'local.key') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Inbox's WhatsApp links, API tokens and sign-ins/);
+  assert.match(K.keyHold({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: path.join(data, 'desk.sqlite') }, cwd: shop }, { home }).output.hookSpecificOutput.permissionDecisionReason, /Inbox's customer chats and media/);
   // Desk's code and libraries are no key folder: a session may read the code it works on.
   for (const c of ['cat src/desk/store.mjs', 'ls ~/.local/state/hoprig/tools/desk', 'hoprig desk']) assert.equal(bash(c), null, c);
   // The shell gate starts the hook for a line that spells either folder.
@@ -184,6 +184,26 @@ test('not held: other places, the config folder\'s own files, Hoprig\'s own comm
   assert.equal(held('Write', { file_path: path.join(shop, 'x') }), null);
   // A line of Hoprig's own joined to a read is held.
   assert.ok(bash('hoprig status; cat ~/.config/hoprig/profiles/api.env'));
+});
+
+test('a -r that means reverse or raw (sort, ls, read, tail, jq) does not make a line read a folder whole', POSIX, () => {
+  const s = '~/.local/state/hoprig';
+  for (const c of [`S=${s}; tail -5 $S/router.log | sort -rn`, `ls -ltr ${s}`, `ls -r ${s} | head -3`, `tail -r ${s}/router.log; ls ${s}`,
+    `jq -r .a ${s}/dashboard.json; ls ${s}`, `ls ${s} | while read -r f; do echo "$f"; done`, `ls -ltr ${s} 2>&1 | sort -rn >/dev/null`, `S=${s}; ls -tr \${S} | sort -r`]) {
+    assert.equal(bash(c), null, c);
+  }
+});
+
+test('every -r that reads a folder whole still holds, beside or behind a plain one', POSIX, () => {
+  const s = '~/.config/hoprig';
+  for (const c of [`grep -r KEY ${s}`, `grep -rn KEY ${s}`, `grep -inr KEY ${s}`, `grep --recursive KEY ${s}`, `grep -R KEY ${s}`, `rg -n KEY ${s}`, `find ${s} -type f`, `cp -r ${s} /tmp/x`, `cp -R ${s} /tmp/x`, `diff -r ${s} /tmp/x`,
+    `ls -R ${s}`, `ls -lR ${s}`, `ls -ltrR ${s}`, `ls --recursive ${s}`, `sort -rn a.txt; grep -rn KEY ${s}`, `sort -r a.txt | xargs grep -r KEY ${s}`, `ls -r ${s} && cp -r ${s} /tmp/x`,
+    `sudo grep -r KEY ${s}`, `env sort -r x; grep -r KEY ${s}`, `timeout 5 grep -r KEY ${s}`, `xargs sort -r ${s}`, `sh -c "grep -r KEY ${s}"`, `sh -c "sort -rn x; grep -r KEY ${s}"`, `echo "grep -r KEY ${s}" | sh`,
+    // Lines that only look as if the -r were sort's or ls's.
+    `grep KEY 2>&1 sort -r ${s}`, `grep KEY >&2 sort -r ${s}`, `grep KEY >| sort -r ${s}`, `grep KEY &> sort -r ${s}`, `grep KEY <(echo) sort -r ${s}`, `grep KEY { sort -r ${s}`, `grep KEY > sort -r ${s}`, `grep KEY <<< sort -r ${s}`, `grep KEY \\; sort -r ${s}`, `grep KEY $'\\'' <(echo) sort -r ${s} $'\\''`,
+    `x$Y sort -r ${s}`, `sort -r$X a; grep -r KEY ${s}`, `sort "-r$X" a; grep -r KEY ${s}`, `sort $"-r" a; grep -r KEY ${s}`, `sort -r"$(x)" a; grep -r KEY ${s}`, `sort -r{,x} a; grep -r KEY ${s}`, `sort -r\r a; grep -r KEY ${s}`, `$CMD sort -r ${s}`, `./sort -r ${s}`]) {
+    assert.ok(bash(c), c);
+  }
 });
 
 test('a session\'s Write or Edit of a key place is not held, and SECURITY.md says so', () => {

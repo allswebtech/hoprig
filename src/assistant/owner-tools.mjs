@@ -80,9 +80,9 @@ export const auto_mode_act = tool({
   name: 'set_auto_mode',
   level: 'L2',
   description: 'What happens at a usage limit (the Providers page): turn Auto mode on or off, set the order of providers it uses (most preferred first), and whether a session moves back to a preferred provider when it is free again. Auto mode may move work to a paid API provider. Stages a card.',
-  input: obj({ enabled: bool(), order: arr(account, { min: 1, max: 10, unique: true }), return_to_preferred: bool(), computer }),
+  input: obj({ enabled: bool(), order: arr(account, { min: 1, max: 10, unique: true }), return_to_preferred: bool(), mode: str({ enum: ['chooses', 'order'] }), back_when: str({ enum: ['now', 'idle'] }), pay_per_use: bool(), carry_restart: bool(), computer }),
   before: async (ops, a) => {
-    if (a.enabled === undefined && !a.order && a.return_to_preferred === undefined) throw toolError('nothing to change', 'give enabled, order or return_to_preferred');
+    if (AUTO_KEYS.every(([k]) => a[k] === undefined)) throw toolError('nothing to change', `give ${AUTO_KEYS.map(([k]) => k).join(', ')}`);
     const r = await ops.accounts({ computer: comp(a) });
     const names = (r.profiles || []).filter((p) => !p.virtual).map((p) => p.name);
     for (const n of a.order || []) if (!names.includes(n)) throw toolError(`there is no provider "${n}"`, 'call get_computer_status with providers: true for the names');
@@ -94,16 +94,20 @@ export const auto_mode_act = tool({
     ...(a.enabled !== undefined ? [`Turn it ${a.enabled ? 'ON' : 'OFF'} (now ${b.enabled ? 'on' : 'off'})`] : []),
     ...(a.order ? [`Order: ${a.order.map((n) => `${n}${b.kinds[n] === 'api' ? ' (paid API)' : ''}`).join(' → ')} (now ${b.order.join(' → ') || 'not set'})`] : []),
     ...(a.return_to_preferred !== undefined ? [`Move back to a preferred provider when it is free again: ${a.return_to_preferred ? 'yes' : 'no'}`] : []),
+    ...(a.mode !== undefined ? [`How the next provider is picked: ${a.mode === 'order' ? 'your order' : 'Hoprig chooses'}`] : []),
+    ...(a.back_when !== undefined ? [`Move back ${a.back_when === 'now' ? 'at once' : 'when the session is idle'}`] : []),
+    ...(a.pay_per_use !== undefined ? [`Also use pay-per-use providers: ${a.pay_per_use ? 'ON (they are paid per token)' : 'off'}`] : []),
+    ...(a.carry_restart !== undefined ? [`Carry on after a restart: ${a.carry_restart ? 'yes' : 'no'}`] : []),
   ],
   async run(ops, a) {
-    const patch = {};
-    if (a.enabled !== undefined) patch.enabled = a.enabled;
-    if (a.order) patch.order = a.order;
-    if (a.return_to_preferred !== undefined) patch.returnToPreferred = a.return_to_preferred;
+    const patch = Object.fromEntries(AUTO_KEYS.filter(([k]) => a[k] !== undefined).map(([k, to]) => [to, a[k]]));
     await ops.setAutoSwitch({ computer: comp(a), patch });
     return { summary: 'Auto mode changed.', data: patch };
   },
 });
+
+// Auto mode's fields as her tool names them, and as the settings keep them.
+const AUTO_KEYS = [['enabled', 'enabled'], ['order', 'order'], ['return_to_preferred', 'returnToPreferred'], ['mode', 'mode'], ['back_when', 'backWhen'], ['pay_per_use', 'payPerUse'], ['carry_restart', 'carryRestart']];
 
 // Setting keys she may propose, each on the route its page uses. Not here, by design (the owner's own steps, L3):
 // the password, sign-in devices, tokens, notification addresses, the network (host, proxy, allowed origins),
@@ -111,6 +115,11 @@ export const auto_mode_act = tool({
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:[\]-]{0,63}$/;
 const server = (key) => ({ read: (s) => (s.server || {})[key], apply: (ops, c, v) => ops.changeSettings({ computer: c, patch: { server: { [key]: v } } }) });
 const auto = (key) => ({ read: (s) => (s.autoSwitch || {})[key], apply: (ops, c, v) => ops.changeSettings({ computer: c, patch: { autoSwitch: { [key]: v } } }) });
+// A switch of the settings' own top level ("Say how to work, in the chat", session titles): on when absent.
+const top = (key) => ({ read: (s) => s[key] !== false, apply: (ops, c, v) => ops.changeSettings({ computer: c, patch: { [key]: v } }) });
+const PROVIDER = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const helpersOk = (v) => v === null || (!!v && typeof v === 'object' && !Array.isArray(v) && typeof v.provider === 'string' && PROVIDER.test(v.provider) && Object.keys(v).every((k) => k === 'provider' || k === 'models')
+  && (v.models === undefined || (!!v.models && typeof v.models === 'object' && !Array.isArray(v.models) && Object.entries(v.models).every(([k, m]) => ['runner', 'coder', 'thinker'].includes(k) && typeof m === 'string' && MODEL_RE.test(m)))));
 const sessionDefault = (key) => ({
   read: (s) => (s.sessionDefaults || {})[key] ?? null,
   // The page saves the whole set of defaults: keep the others as they are.
@@ -128,6 +137,12 @@ export const SETTINGS = {
   auto_continue_prompt: { ...auto('prompt'), check: (v) => typeof v === 'string' && v.trim() && v.length <= 500 && !/[\r\n]/.test(v), hint: 'one line of at most 500 characters' },
   auto_cooldown_minutes: { ...auto('cooldownMinutes'), check: (v) => Number.isInteger(v) && v >= 1 && v <= 10080, hint: 'a whole number of minutes from 1 to 10080' },
   new_session_model: { ...sessionDefault('model'), check: (v) => v === null || (typeof v === 'string' && MODEL_RE.test(v)), hint: 'a model name like sonnet, or null for Claude Code\'s default' },
+  new_session_lead: { ...sessionDefault('lead'), check: (v) => typeof v === 'boolean', hint: 'true or false (Lead model for new chats)' },
+  new_session_helpers: { ...sessionDefault('helpers'), check: helpersOk, hint: '{ "provider", "models"?: { runner, coder, thinker } } or null (where the helpers of new chats run)' },
+  new_session_others: { ...sessionDefault('others'), check: (v) => Array.isArray(v) && v.length <= 10 && v.every((n) => typeof n === 'string' && PROVIDER.test(n)), hint: 'a list of up to 10 provider names (Use other providers, new chats)' },
+  chat_setup: { ...top('chatSetup'), check: (v) => typeof v === 'boolean', hint: 'true or false (say how to work, in the chat; off also removes the tool config from chats)' },
+  session_titles: { ...top('sessionTitles'), check: (v) => typeof v === 'boolean', hint: 'true or false (the App asks for a session\'s short title)' },
+  get_started_dismissed: { ...server('getStartedDismissed'), check: (v) => typeof v === 'boolean', hint: 'true to close Get started on Home, false to show it again' },
   new_session_effort: { ...sessionDefault('effort'), check: (v) => v === null || ['low', 'medium', 'high', 'xhigh', 'max'].includes(v), hint: 'low, medium, high, xhigh, max, or null' },
   projects_folder: {
     read: async (s, ops, c) => (await ops.projects({ computer: c }).catch(() => ({}))).projectsDir || null,

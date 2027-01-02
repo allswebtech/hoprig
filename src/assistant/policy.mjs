@@ -16,6 +16,7 @@
 //     (session.notice: the card is a question of the coding tool itself, askcard.mjs: always the owner's)
 //   }
 // Returns { level: "L0" | "L1" | "L2", why } or { refuse, next }.
+import { asksToPublish } from '../handsoff.mjs';
 import { allowsHerself } from './allowlist.mjs';
 import { homes } from './askrisk.mjs';
 import { FULL_ADMIN_PER_HOUR } from './herrights.mjs';
@@ -144,6 +145,9 @@ export function decideLevel(tool, a, f, tia) {
     if (f.session && f.session.paid && tia.level !== 'handsoff') return { level: 'L2', why: 'this Work run is on a provider billed by use: an OK there is the owner\'s below "On her own"' };
     if (!(f.session && f.session.status === 'needs_ok' && f.session.known === true)) return { level: 'L2', why: `this OK is not one ${ASSISTANT_NAME} can judge` };
   }
+  // Publishing is the owner's card, whatever words a brief puts it in. The words are read here; what a session she
+  // started then runs is held by the wall whatever it was told (src/hook.mjs sessionHold).
+  if (asksToPublish(text, STARTS.has(name) ? a.goal : null)) return { level: 'L2', why: 'it asks the session to publish (a push, a release or a deploy): that is the owner\'s tap' };
   // The coding tool asks a question of its own before it starts (trust this folder, Bypass permissions mode, external
   // imports, another first-time choice): what a key accepts there is not a call her rules can judge, so any key or text
   // typed while it stands waits for his tap, at every level and in her own session too.

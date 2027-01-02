@@ -1,4 +1,5 @@
-// Desk's public routes: names and shapes only. Desk's server answers them (src/desk/routes.mjs, server.mjs), Desk's pages
+// Desk's public routes: names and shapes only. The core's are here; a feature adds its own in features/<name>.list.mjs.
+// Desk's server answers them (src/desk/routes.mjs, server.mjs), Desk's pages
 // call them, the server's tests walk every one. A route is { name, method, path, who, body, answer }:
 //   who     public  anyone (the pages, the sign-in, Meta's callback)
 //           person  any signed-in person of Desk (the owner too); what he gets is filtered by the numbers he sees,
@@ -11,11 +12,16 @@
 // Everything answers with Desk's security headers (the strict CSP). No route answers a token, an app secret,
 // the local key or a link's keys; a customer's text only to a person who sees its number.
 
-/** Records the routes return. Times in milliseconds since 1970; a person's id is the team's (src/team/people.mjs), the owner's `owner`. */
-export const RECORDS = Object.freeze({
+import { CHANNEL_KINDS } from './channels/registry.mjs';
+import { combine, loadLists } from './features/registry.mjs';
+
+const KIND = `enum:${CHANNEL_KINDS.join('|')}`;
+const CHAT_KIND = 'enum:direct|group|public';
+
+const CORE_RECORDS = {
   Me: { id: 'string:64', name: 'string:200', role: 'enum:owner|member', available: 'bool' },
   Number: {
-    id: 'id', kind: 'enum:qr|api', label: 'string:60', phone: 'phone?', seenBy: 'enum:owner|team', routeTo: 'string:64?',
+    id: 'id', kind: KIND, label: 'string:60', phone: 'phone?', seenBy: 'enum:owner|team', routeTo: 'string:64?',
     state: 'enum:new|linking|open|retrying|ended|relink|token', stateAt: 'ms',
     // API numbers: the token's end date, this month's sent count (Meta charges past 1,000 a month), whether it was
     // connected on Desk's temporary address and Desk still has it (only by the owner's check allowance: Meta's messages
@@ -23,21 +29,21 @@ export const RECORDS = Object.freeze({
     tokenEnds: 'ms?', sentThisMonth: 'int?', temporary: 'bool?', customGone: 'bool?',
   },
   InboxRow: {
-    chat: 'id', kind: 'enum:direct|group', contact: 'id?', name: 'string:300', lastLine: 'string:300?', lastAt: 'ms?',
+    chat: 'id', channel: 'string:20?', extra: 'any?', kind: CHAT_KIND, contact: 'id?', name: 'string:300', lastLine: 'string:300?', lastAt: 'ms?',
     unread: 'int', number: 'id', numberLabel: 'string:60', holder: 'string:64?', assignee: 'string:64?', waiting: 'bool', hidden: 'bool',
   },
   Media: { id: 'id', type: 'string:120', size: 'int?', name: 'string:300?', fetched: 'bool', shown: 'enum:inline|download' },
   Message: {
     id: 'id', chat: 'id', direction: 'enum:in|out', author: 'enum:contact|person|rule|phone|system', authorName: 'string:200?',
-    sender: 'string:200?', kind: 'string:20', body: 'text?', media: 'Media?', replyTo: 'id?', status: 'enum:queued|sent|delivered|read|failed?',
+    sender: 'string:200?', kind: 'string:20', body: 'text?', subject: 'string:1000?', media: 'Media?', replyTo: 'id?', status: 'enum:queued|sent|delivered|read|failed|unsure?',
     history: 'bool', at: 'ms', number: 'id',
   },
   /** The line above the composer: the API window, or the QR number's replies-only rule. */
-  Window: { kind: 'enum:api|qr', open: 'bool', closesAt: 'ms?' },
+  Window: { kind: KIND, open: 'bool', closesAt: 'ms?' },
   Card: { id: 'id', kind: 'enum:draft|pick|proposal|template', body: 'string:4000?', rule: 'id?', madeBy: 'string:64', expiresAt: 'ms?', person: 'bool' },
   Chat: {
-    id: 'id', kind: 'enum:direct|group', title: 'string:300', contact: 'id?', number: 'id', numbers: ['id'],
-    holder: 'string:64?', holdUntil: 'ms?', assignee: 'string:64?', window: 'Window?', card: 'Card?', earlierFrom: 'ms?',
+    id: 'id', kind: CHAT_KIND, title: 'string:300', contact: 'id?', number: 'id', numbers: ['id'],
+    holder: 'string:64?', holdUntil: 'ms?', assignee: 'string:64?', window: 'Window?', card: 'Card?', earlierFrom: 'ms?', url: 'string:2000?', extra: 'any?',
   },
   Contact: {
     id: 'id', name: 'string:200?', stage: 'enum:new|talking|won|lost', note: 'string:4000', assignee: 'string:64?', holder: 'string:64?',
@@ -64,21 +70,22 @@ export const RECORDS = Object.freeze({
   Change: { kind: 'enum:inbox|chat|message|status|card|number|link|rule|people', id: 'string:64?' },
   /** The QR way while linking: the QR string to draw, or the pairing code (only the owner's socket gets these). */
   Linking: { number: 'id', state: 'enum:connecting|qr|code|retrying|open|ended', qr: 'string:2000?', code: 'string:16?' },
-});
+};
 
 const OK = { ok: 'bool' };
 const PAGE = 'page';
 
-/** The routes. Names are unique; the server answers each, and nothing else (a route not in this list answers 404). */
-export const ROUTES = Object.freeze([
+const CORE_ROUTES = [
   // ---- the pages and the sign-in (signin.mjs) ----
   { name: 'page', method: 'GET', path: '/', who: 'public', body: null, answer: PAGE },
   { name: 'page-script', method: 'GET', path: '/desk.js', who: 'public', body: null, answer: PAGE },
   { name: 'page-style', method: 'GET', path: '/desk.css', who: 'public', body: null, answer: PAGE },
+  // A page's own module (web/desk/m/<file>), loaded when the page is opened
+  { name: 'page-module', method: 'GET', path: '/m/:file', who: 'public', params: { file: 'string:40' }, body: null, answer: PAGE },
   // `token`: a one-use link's 43 characters, or the owner's 60-second ticket (both kept as hashes); sets the cookie
   { name: 'signin', method: 'POST', path: '/api/signin', who: 'public', body: { token: 'string:64', label: 'string:200?' }, answer: { me: 'Me' } },
   { name: 'signout', method: 'POST', path: '/api/signout', who: 'person', body: {}, answer: OK },
-  { name: 'me', method: 'GET', path: '/api/me', who: 'person', body: null, answer: { me: 'Me', numbers: ['Number'] } },
+  { name: 'me', method: 'GET', path: '/api/me', who: 'person', body: null, answer: { me: 'Me', numbers: ['Number'], channels: 'any?', pages: 'any?' } },
   { name: 'available', method: 'POST', path: '/api/me/available', who: 'person', body: { available: 'bool' }, answer: OK },
 
   // ---- Meta's callback (api/hook.mjs): signature on the raw body first, at most 3 MB, 200 at once ----
@@ -86,8 +93,8 @@ export const ROUTES = Object.freeze([
   { name: 'hook', method: 'POST', path: '/hook/whatsapp/:number', who: 'public', body: null, answer: 'text' },
 
   // ---- inbox and chats ----
-  { name: 'inbox', method: 'GET', path: '/api/inbox', who: 'person', body: null, query: { show: 'enum:mine|waiting|all|groups?', q: 'string:200?', before: 'ms?' }, answer: { rows: ['InboxRow'], more: 'bool' } },
-  { name: 'search', method: 'GET', path: '/api/search', who: 'person', body: null, query: { q: 'string:200' }, answer: { hits: [{ chat: 'id', message: 'id', at: 'ms', line: 'string:300' }] } },
+  { name: 'inbox', method: 'GET', path: '/api/inbox', who: 'person', body: null, query: { show: 'enum:mine|waiting|all|groups?', view: 'string:40?', q: 'string:200?', before: 'ms?' }, answer: { rows: ['InboxRow'], more: 'bool' } },
+  { name: 'search', method: 'GET', path: '/api/search', who: 'person', body: null, query: { q: 'string:200' }, answer: { hits: [{ chat: 'id', name: 'string:300?', message: 'id', at: 'ms', line: 'string:300' }] } },
   { name: 'chat', method: 'GET', path: '/api/chats/:chat', who: 'person', body: null, answer: { chat: 'Chat', contact: 'Contact?', messages: ['Message'], more: 'bool' } },
   { name: 'chat-earlier', method: 'GET', path: '/api/chats/:chat/messages', who: 'person', body: null, query: { before: 'ms' }, answer: { messages: ['Message'], more: 'bool' } },
   { name: 'chat-read', method: 'POST', path: '/api/chats/:chat/read', who: 'person', body: {}, answer: OK },
@@ -105,7 +112,7 @@ export const ROUTES = Object.freeze([
   { name: 'template-send', method: 'POST', path: '/api/chats/:chat/template', who: 'owner', body: { key: 'string:100', name: 'string:512', language: 'string:20', params: ['string:1024'] }, answer: { outbox: 'id' } },
 
   // ---- Tia's cards: a person sends them, never Tia ----
-  { name: 'card-send', method: 'POST', path: '/api/cards/:card/send', who: 'person', body: { key: 'string:100', text: 'text?' }, answer: { outbox: 'id' } },
+  { name: 'card-send', method: 'POST', path: '/api/cards/:card/send', who: 'person', body: { key: 'string:100', text: 'text?', hold: 'bool?' }, answer: { outbox: 'id' } },
   { name: 'card-discard', method: 'POST', path: '/api/cards/:card/discard', who: 'person', body: {}, answer: OK },
 
   // ---- media: Desk's own address, nosniff; a checked picture, video or audio inline, the rest a download, SVG never inline ----
@@ -159,7 +166,21 @@ export const ROUTES = Object.freeze([
 
   // ---- the live socket (live.mjs): one WebSocket of changes (the quick tunnel has no Server-Sent Events) ----
   { name: 'live', method: 'GET', path: '/live', who: 'person', body: null, answer: 'websocket', messages: { change: 'Change', linking: 'Linking' } },
-]);
+];
+
+/** The core's alone: what stand-in features (tests) are combined with, whatever lists lie on disk. */
+export const CORE = { ROUTES: CORE_ROUTES, RECORDS: CORE_RECORDS };
+const all = combine(CORE, await loadLists());
+/** Records the routes return, core and features. Times in milliseconds since 1970; a person's id is the team's (src/team/people.mjs), the owner's `owner`. */
+export const RECORDS = all.RECORDS;
+/** The routes. Names are unique; the server answers each, and nothing else (a route not in this list answers 404). */
+export const ROUTES = all.ROUTES;
+/**
+ * The features' pages: { id, module, title, who: 'person'|'owner', eager?, menu?, address? } (web/desk/m/<module>.js).
+ * `menu: false`: not in the menu (a page that connects accounts is opened from its button in Settings, Numbers).
+ * `address: false`: a module with no page of its own.
+ */
+export const PAGES = all.PAGES;
 
 /** The route of a name (for the pages and the tests). */
 export const routeNamed = (name) => ROUTES.find((r) => r.name === name) || null;

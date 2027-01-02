@@ -14,7 +14,8 @@ const home = path.join(tmp, 'h');
 Object.assign(process.env, { HOME: home, USERPROFILE: home, HOPRIG_CONFIG_DIR: path.join(home, 'c'), HOPRIG_STATE_DIR: path.join(home, 's') });
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-const { ROUTES, RECORDS } = await import('../../../src/desk/routes.list.mjs');
+// The core's routes only: a feature's own are walked by that feature's tests.
+const { CORE: { ROUTES }, RECORDS } = await import('../../../src/desk/routes.list.mjs');
 const { HANDLERS } = await import('../../../src/desk/routes.mjs');
 const { SECURITY_HEADERS } = await import('../../../src/desk/server.mjs');
 const { SYSTEM } = await import('../../../src/desk/store.mjs');
@@ -96,10 +97,10 @@ function headersHeld(r, where) {
 /** What the store holds of the numbers' rows, to see that a walk changed nothing. */
 const dump = (k) => JSON.stringify(['number', 'contact', 'identity', 'chat', 'message', 'card', 'outbox'].map((t) => k.store.view(SYSTEM).all(`SELECT * FROM ${t} WHERE ${t === 'contact' ? "id IN (SELECT contact_id FROM chat WHERE number_id IN (SELECT id FROM seen)) OR id NOT IN (SELECT id FROM seen)" : t === 'number' ? 'id IN (SELECT id FROM seen)' : t === 'message' || t === 'card' || t === 'outbox' ? 'chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen))' : 'number_id IN (SELECT id FROM seen)'} ORDER BY rowid`)));
 
-test('Desk answers exactly the route list: a handler per route, nothing else, and any other request is 404', async () => {
+test('Inbox answers exactly the route list: a handler per route, nothing else, and any other request is 404', async () => {
   assert.deepEqual(Object.keys(HANDLERS).sort(), ROUTES.map((r) => r.name).sort());
-  // 60 routes: the 59 of the first list and number-token (a new token for an API number that needs one).
-  assert.equal(ROUTES.length, 60);
+  // The core's 61 routes: the 59 of the first list, number-token and page-module. A feature's own come on top.
+  assert.equal(ROUTES.length, 61);
   const k = await kit(tmp);
   try {
     const owner = await k.owner();
@@ -129,7 +130,7 @@ test('without a sign-in only the public routes answer; the hook answers without 
     assert.equal(hand.status, 200);
     assert.equal(hand.text, '12345');
     const hook = await s.k.call('POST', `/hook/whatsapp/${s.n2}`, { raw: '{}', headers: { 'content-type': 'application/json', origin: 'https://graph.example.test' } });
-    assert.equal(hook.status, 200, 'Meta posts from no page of Desk: the hook takes it');
+    assert.equal(hook.status, 200, 'Meta posts from no page of Inbox: the hook takes it');
     // A bad cookie is no sign-in either.
     assert.equal((await s.k.call('GET', '/api/me', { cookie: `desk_s=${'a'.repeat(43)}` })).status, 401);
   } finally {

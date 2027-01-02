@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { signIn } from './apiclient.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -175,20 +176,7 @@ fs.cpSync(path.join(HERE, '..', 'templates', 'skills', 'hoprig'), path.join(D.cl
 const app = createServer({ watch: false, automation: { tick: false }, dashboardFile: true, workspace: { dir: D.ws, projectsDir: () => path.join(D.workspace, 'projects') } });
 await app.listen(PB, '127.0.0.1');
 const base = `http://127.0.0.1:${PB}`;
-let cookie = '';
-async function api(method, p, body) {
-  const r = await fetch(base + p, { method, headers: { ...(body !== undefined ? { 'Content-Type': 'application/json', Origin: base } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const t = await r.text();
-  let json = null;
-  try {
-    json = JSON.parse(t);
-  } catch {
-    /* not JSON */
-  }
-  if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t.slice(0, 300)}`);
-  return { json, headers: r.headers };
-}
-cookie = (await api('POST', '/api/login', { password })).headers.get('set-cookie').split(';')[0];
+const api = await signIn(base, password);
 
 /** The chat's Claude Code process (by its config folder): its arguments' sizes, and its settings file's hooks. */
 function chatProcess() {

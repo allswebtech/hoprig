@@ -114,7 +114,7 @@ const PROXY_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto
 /** A request that came in on a loopback socket, with no sign of a proxy (a proxy on this computer would make it look local). */
 export const fromLoopback = (req) => !!req.socket && LOOPBACK.has(req.socket.remoteAddress) && !PROXY_HEADERS.some((h) => req.headers[h] !== undefined);
 
-/** The hop_hl_ key a request presents: as a bearer token or as x-api-key. */
+/** The key an API client sends (a hop_hl_ or a gateway key): as a bearer token (ANTHROPIC_AUTH_TOKEN) or as x-api-key (ANTHROPIC_API_KEY). */
 export function presentedKey(req) {
   const m = /^Bearer\s+(\S+)\s*$/i.exec(String(req.headers.authorization || ''));
   if (m) return m[1];

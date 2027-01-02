@@ -511,7 +511,14 @@ change**: a provider billed by use, Lead model or Ultracode on such a provider, 
 a mode that asks less. A change for this chat is also its folder's last choice, as the session sheet makes it: a new
 chat in that folder starts with it. For every new chat it writes Settings → New sessions, also in a folder where a chat ran; a
 provider for new chats goes first in your order (there is no other setting for it). Ultracode is for this chat only.
-Bypass permissions, Allow everything and the pay-per-use switch stay your own steps on their pages. The switch
+Bypass permissions and Allow everything stay your own steps on their pages.
+
+Every other setting goes the same way, through a second tool, `config`, and Tia has the same acts: a provider's model,
+small model and model map, **Check this provider**, gateway combos, Auto mode with pay-per-use providers, the dashboard's
+settings, schedules, skills, projects and the computer. "Put provider api on claude-sonnet-5-6, every other name too, and
+check it" is one card and one **Change it**. Everything that changes something asks on that card, except what costs nothing
+and is put back with one press. A key, a password and a sign-in you type yourself: the chat gives you a button to the page.
+The switch
 **Change the set-up by saying it in a chat** in Settings → New sessions turns it off; off, a chat starts exactly as before.
 
 ### Two coding tools: Claude Code and OpenCode
@@ -890,6 +897,19 @@ leads out of it is not followed, unless you name it as yours on that computer wi
   <img src="docs/screenshots/project-page-desktop-light.webp" alt="A project's page: its sessions, its earlier conversations and its code repositories" width="760">
 </p>
 
+## Inbox and Tools
+
+**Inbox** is an add-on, off until you turn it on (**Settings → Add-ons**). It brings your customers' messages into one
+list on your own computer: WhatsApp (QR or Meta's Cloud API), email, Telegram, Facebook, Instagram, Bluesky, Mastodon,
+YouTube comments and X. It has done, snooze, labels, saved replies, send later and undo, follow-ups and template
+campaigns, posts with a queue and calendar, and Tia's summary, translation and drafts that a person sends. Coding
+sessions cannot read it. [docs/DESK.md](docs/DESK.md)
+
+Setting up, step by step, with no programming: [docs/SETUP-INBOX-AND-TOOLS.md](docs/SETUP-INBOX-AND-TOOLS.md).
+
+**Tools** (More → Tools) holds daily tools you add one by one: Read aloud, Text to speech and Speech to text in Hindi and
+English, and Download and convert media. Nothing is downloaded or runs until you press. [docs/TOOLS.md](docs/TOOLS.md)
+
 ## It keeps going without you
 
 <p align="center">
@@ -1140,6 +1160,9 @@ Said plainly, so nothing here is a surprise:
   provider kind offers it.
 - **Helpers on another provider**: proven with the real Claude Code and stand-in providers, the lead signed in with a
   key. Chats Tia starts, Work's runs and plans, and missions keep Lead on their own provider.
+- **Inbox's newer channels ran against stand-ins only**: email, Telegram, Facebook, Instagram, the social networks,
+  Zernio and AllsWeb Social were not yet tried with real accounts. Meta may ask for App Review and Business Verification
+  before customers' direct messages reach your own app.
 - Tia cannot continue an earlier OpenCode conversation by its id; she can only continue the folder's newest one.
 - **Not seen from a real model**: OpenCode's own question forms (the page has them; a real model never asked one in
   the tests).

@@ -73,7 +73,7 @@ test('sign-in by its routes: a link once and within 10 minutes, the slow-down, s
     assert.equal((await k.call('GET', '/api/me', { cookie: ravi })).status, 401);
     const again = await k.member('p_ravi', owner);
     assert.equal((await k.call('POST', '/api/people/p_ravi/remove', { cookie: owner, body: {} })).status, 200);
-    assert.equal((await k.call('GET', '/api/me', { cookie: again.cookie })).status, 401, 'removed from Desk: signed out');
+    assert.equal((await k.call('GET', '/api/me', { cookie: again.cookie })).status, 401, 'removed from Inbox: signed out');
     // Sign-out ends the owner's own device.
     const out = await k.call('POST', '/api/signout', { cookie: owner, body: {} });
     assert.match([].concat(out.headers['set-cookie'])[0], /Max-Age=0/);
@@ -383,7 +383,7 @@ test('the local socket: status, the owner ticket, a backup copy, restored; the l
     const { t } = await linked(k, owner);
     await t.inbound({ text: 'hi', person: 1 });
     const st = await callDesk('GET /local/status', null, { key: k.key, socket: k.socket });
-    assert.equal(st.schema, 1);
+    assert.equal(st.schema, 2);
     assert.equal(st.waiting, 1);
     assert.deepEqual(st.numbers.map((x) => [x.kind, x.state]), [['qr', 'open']]);
     await assert.rejects(callDesk('GET /local/status', null, { key: 'k'.repeat(43), socket: k.socket }), (e) => e.status === 401);
@@ -399,7 +399,7 @@ test('the local socket: status, the owner ticket, a backup copy, restored; the l
   }
 });
 
-test('unlink deletes the link keys; Delete Desk data asks for the computer name; logs hold no customer text', async () => {
+test('unlink deletes the link keys; Delete Inbox data asks for the computer name; logs hold no customer text', async () => {
   const k = await kit(tmp);
   try {
     const owner = await k.owner();

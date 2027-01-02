@@ -249,3 +249,25 @@ test('a stop in a session the reader already knows, in an active folder beside m
   });
   assert.deepEqual(seen, [1, 1, 1, 1, 1]);
 });
+
+test('older folders are walked a turn at a time, and a session that went on in one is still reached', () => {
+  const h = home('turns');
+  const old = new Date(NOW - 3 * 24 * 3600_000);
+  const others = Array.from({ length: 6 }, (_, i) => path.join(h.dir, `-old-${i}`));
+  const ids = others.map((d, i) => `00000000-0000-4000-8000-00000000000${i}`);
+  others.forEach((d, i) => {
+    fs.mkdirSync(d, { recursive: true });
+    const f = path.join(d, `${ids[i]}.jsonl`);
+    fs.writeFileSync(f, ok(5000));
+    fs.utimesSync(f, old, old);
+    fs.utimesSync(d, old, old);
+  });
+  const r = reader(h, { ...LIMITS, turn: 2 });
+  assert.deepEqual(r.look(), []);
+  const last = path.join(others[5], `${ids[5]}.jsonl`);
+  fs.appendFileSync(last, ambiguous(1).replaceAll(SID, ids[5]));
+  fs.utimesSync(last, new Date(NOW), new Date(NOW)); // its folder's time does not change
+  let cards = [];
+  for (let i = 0; i < 6 && !cards.length; i += 1) cards = r.look();
+  assert.deepEqual(cards.map((c) => c.sessionId), [ids[5]]);
+});

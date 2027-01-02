@@ -148,14 +148,14 @@ test('"Use this" puts the last check\'s MODELS line into the provider, only from
   const r = await call('/api/providers/relay-u/check', {});
   assert.equal(r.status, 200, JSON.stringify(r.json));
   const gap = r.json.result.rows.find((x) => x.sends === 'claude-opus-5');
-  assert.equal(gap.mend.models, 'MODELS=claude-opus-5=claude-opus-5-5,relay-x=relay-y');
+  assert.equal(gap.mend.models, 'MODELS=claude-opus-5=claude-opus-5-6,relay-x=relay-y');
   await assert.rejects(routeOf({}, { caller: () => 'computer' })('POST', '/api/providers/relay-u/mend'), (e) => e.status === 403);
   await assert.rejects(routeOf({}, { readJson: async () => ({ sends: 'claude-opus-5-5' }) })('POST', '/api/providers/relay-u/mend'), (e) => e.status === 404, 'a served name has no line');
   // The owner's one press puts the line in and turns the map on for sessions (the sheet asks him when it is off).
   const used = await routeOf({}, { readJson: async () => ({ sends: 'claude-opus-5', on: true }) })('POST', '/api/providers/relay-u/mend');
-  assert.deepEqual(used, { ok: true, models: 'claude-opus-5=claude-opus-5-5,relay-x=relay-y', on: true });
+  assert.deepEqual(used, { ok: true, models: 'claude-opus-5=claude-opus-5-6,relay-x=relay-y', on: true });
   const p = readProfile('relay-u');
-  assert.equal(p.models, 'claude-opus-5=claude-opus-5-5,relay-x=relay-y');
+  assert.equal(p.models, 'claude-opus-5=claude-opus-5-6,relay-x=relay-y');
   assert.equal(p.env.ANTHROPIC_API_KEY, KEY, 'the key stays');
   assert.ok(!checkPlan(p, { version: '2.1.328' }).names.some((n) => n.sends === 'claude-opus-5'), 'a session no longer sends the refused name');
   // The map changed since the check: the line is not used again.

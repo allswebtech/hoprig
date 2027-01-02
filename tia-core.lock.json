@@ -1,18 +1,18 @@
 {
   "core": "tia-core",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "files": [
     {
       "path": "acts/CONTRACT.md",
-      "sha256": "9e9bed60f9a059d9db34825cead7d9a6e287a3101dbabcb2c6ea6b8434d3aa23"
+      "sha256": "a2dffd50482cc1750f953728de9e77fe4278f241d1bdb23de45ebcdb61b70493"
     },
     {
       "path": "acts/act.schema.json",
-      "sha256": "66d85441ec43832219f6b6b6343d0fc915974cd528e5ea6a9b519fa13143e666"
+      "sha256": "1d60abd19fb9b3ea849c864e4a260e94c63990da942f75b4629649ee3732dfae"
     },
     {
       "path": "acts/level-table.json",
-      "sha256": "01ff97d13ccd5560a48ec8f7f96ced3dec2df37011e6aed09850338943b81fac"
+      "sha256": "2d716f5e811a05e600923f8bc6dfcd3b35fd3c680889aa90cb1123b4f6665479"
     }
   ]
 }

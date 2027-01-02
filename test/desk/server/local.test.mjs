@@ -36,7 +36,7 @@ test('link: a new QR number, its QR until the phone links, then open; by phone t
     assert.deepEqual(b, { number: b.number, state: 'code', code: 'ABCD1234' });
     await k.fakes.get(b.number).end('logged-out');
     assert.equal((await ask({ number: b.number })).state, 'ended');
-    assert.equal((await ask({ number: 'n_none00000' })).state, 'ended', 'a number Desk does not have');
+    assert.equal((await ask({ number: 'n_none00000' })).state, 'ended', 'a number Inbox does not have');
     const audit = k.store.view(SYSTEM).all('SELECT actor FROM event WHERE kind = ?', 'number-add').map((r) => r.actor);
     assert.deepEqual(audit, ['owner', 'owner']);
     assert.ok(!JSON.stringify(k.logs).includes('fake-qr'), 'the QR is never logged');
@@ -45,7 +45,7 @@ test('link: a new QR number, its QR until the phone links, then open; by phone t
   }
 });
 
-test('unlink: logged out, its keys gone, its chats kept; a number Desk does not have is unknown', async () => {
+test('unlink: logged out, its keys gone, its chats kept; a number Inbox does not have is unknown', async () => {
   const k = await kit(tmp);
   try {
     const a = await callDesk('POST /local/link', {}, { key: k.key, socket: k.socket });
@@ -66,7 +66,7 @@ test('unlink: logged out, its keys gone, its chats kept; a number Desk does not 
   }
 });
 
-test('export: one file in Desk\'s own folder (600), of all or of one contact; an unknown contact is 404', async () => {
+test('export: one file in Inbox\'s own folder (600), of all or of one contact; an unknown contact is 404', async () => {
   const k = await kit(tmp);
   try {
     const a = await callDesk('POST /local/link', {}, { key: k.key, socket: k.socket });

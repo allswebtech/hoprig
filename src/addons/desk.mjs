@@ -28,8 +28,10 @@ import { forInstalls, withoutSecrets } from '../secretenv.mjs';
 import { capture, npmArgv, showCommand, stream } from '../setup/system.mjs';
 import { psArgs } from '../winend.mjs';
 import { serviceInstalled } from '../server/service/index.mjs';
+import { DASHBOARD_SCORE, atScore, keepOwnScore } from '../server/service/oomscore.mjs';
+import { inScope, scopesForChat, scopesOn, startInScope } from '../server/service/scopes.mjs';
 import { createWorkToken, listWorkTokens } from '../work/access.mjs';
-import { DESK_PORT, deskDataDir, deskKeyDir, deskSocket, deskToolsDir, socketTooLong } from '../desk/paths.mjs';
+import { DESK_PORT, deskDataDir, deskKeyDir, deskSocket, deskToolsDir, restoredFile, socketTooLong } from '../desk/paths.mjs';
 import { deskNodeFlags, installDir, installPlan, installed, stageInstall } from '../desk/deps.mjs';
 import { callDesk, makeLocalKey, readLocalKey } from '../desk/localapi.mjs';
 import { dashboardPort } from './cloudflared.mjs';
@@ -200,7 +202,8 @@ else { [Console]::Out.WriteLine('running') }`;
  * The add-on. `deps` (tests): run (npm: stream), svc (systemctl and launchctl: capture), spawn, platform,
  * asService () → bool, call (callDesk), link { fixed, step, temporaryStep, temporary, stopTemporary, linkOn },
  * workToken, kill (pid), owned (rec) → bool, alive (pid) → bool, waitExit (pid, ms) → Promise<bool|null> (Windows),
- * startWaitMs, endWaitMs.
+ * startWaitMs, endWaitMs,
+ * mailLibs () → { ok, error? } (installMail).
  */
 export function makeDesk(deps = {}) {
   const platform = deps.platform || process.platform;
@@ -225,12 +228,13 @@ export function makeDesk(deps = {}) {
   // a signal is there) returns before the end, and a signal 0 already says "gone" once the exit code is set (libuv
   // uv__kill reads GetExitCodeProcess before it waits on the handle), while the process may still hold desk.sqlite.
   const waitExit = deps.waitExit || ((pid, ms) => winWaitExit(pid, ms, child));
+  const mailLibs = deps.mailLibs || (async () => (await import('../desk/mail/install.mjs')).installMail());
   let child = null; // the process this dashboard started (not a service)
   let last = { at: 0, status: null };
 
   const addon = {
     id: ID,
-    title: 'Desk',
+    title: 'Inbox',
     summary: 'One inbox for WhatsApp on this computer, for you and the people of your team. Off until you turn it on.',
     homepage: 'https://github.com/allswebtech/hoprig/blob/main/docs/DESK.md',
     ownService: true, // its service is hoprig-desk.service (gatewayservice.mjs)
@@ -264,7 +268,7 @@ export function makeDesk(deps = {}) {
     return {
       installed: ok, version: null, running: !!s, url: s ? a.url || null : null, account: false, on: st.on,
       address: a.kind, waiting: s ? s.waiting : 0, rulesToApprove: s ? s.rulesToApprove : 0, numbers: s ? s.numbers.length : 0,
-      ...(platform === 'win32' ? { notes: ['On Windows, Desk runs while the dashboard runs.'] } : {}),
+      ...(platform === 'win32' ? { notes: ['On Windows, Inbox runs while the dashboard runs.'] } : {}),
     };
   };
 
@@ -273,13 +277,13 @@ export function makeDesk(deps = {}) {
     const st = deskSettings();
     if (!st.on) return { on: false };
     const s = Date.now() - last.at < CACHE_MS ? last.status : await look();
-    return { on: true, running: !!s, ...(s ? { waiting: s.waiting, rulesToApprove: s.rulesToApprove, tokenEnds: s.tokenEnds, numbers: s.numbers } : {}) };
+    return { on: true, running: !!s, ...(s ? { waiting: s.waiting, rulesToApprove: s.rulesToApprove, tokenEnds: s.tokenEnds, numbers: s.numbers, posts: s.posts } : {}) };
   };
 
   addon.install = async ({ onLine = () => {}, env = process.env } = {}) => {
     const release = await takeLock(path.join(toolsDir(), '.desk.lock'), { staleMs: 30 * 60_000 });
     if (!release) {
-      onLine('Another install of Desk is running right now. Nothing changed.');
+      onLine('Another install of Inbox is running right now. Nothing changed.');
       return { ok: false, busy: true };
     }
     let scratch = null;
@@ -293,10 +297,10 @@ export function makeDesk(deps = {}) {
       const r = await run(argv, { env: own, cwd: plan.dir, onLine });
       const have = installed(plan.dir);
       if (!r.ok || !have.ok) {
-        onLine(`Desk's libraries were not installed${r.ok ? ` (${have.why})` : ''}.`);
-        return { ok: false, error: `Desk's libraries were not installed${have.why ? `: ${have.why}` : ''}.` };
+        onLine(`Inbox's libraries were not installed${r.ok ? ` (${have.why})` : ''}.`);
+        return { ok: false, error: `Inbox's libraries were not installed${have.why ? `: ${have.why}` : ''}.` };
       }
-      onLine('Desk\'s libraries are installed, exactly as its lock says.');
+      onLine('Inbox\'s libraries are installed, exactly as its lock says.');
       return { ok: true };
     } finally {
       if (scratch) fs.rmSync(scratch, { recursive: true, force: true });
@@ -306,14 +310,26 @@ export function makeDesk(deps = {}) {
   // An update of Hoprig may bring a new lock: Update installs it again (npm ci replaces the folder's packages).
   addon.update = (o) => addon.install(o);
 
-  function spawnDesk() {
+  async function spawnDesk(say) {
+    // Started by the command inside an App chat's scope, Desk would end with that chat: then a scope of its own beside
+    // the dashboard, at the dashboard's score, as the public link's address gets (publiclink.mjs quickTunnel).
+    const chat = platform === 'linux' ? await scopesForChat() : null;
     const out = fs.openSync(logFile(), 'a', 0o600);
     const [cmd, ...args] = deskArgv();
     // Detached on every system: on Windows a child that is not detached sits in a job object that kills it when its
     // parent ends, so a Desk started by `hoprig desk on` or a restore from a terminal would end with that command.
     // The dashboard's stop still ends it (detach, endSpawned).
-    const c = spawn(cmd, args, { detached: true, stdio: ['ignore', out, out], env: deskEnv(process.env), cwd: deskDataDir(), windowsHide: true });
-    fs.closeSync(out);
+    const env = deskEnv(process.env);
+    const own = { command: cmd, args, options: {} };
+    const plan = chat ? inScope(own, { gateway: 'desk', env }) : own;
+    const spawnOne = (p, more = []) => spawn(p.command, p.args, { detached: true, stdio: ['ignore', out, out, ...more], env, cwd: deskDataDir(), windowsHide: true });
+    let c;
+    try {
+      c = await startInScope(plan, (p, more) => keepOwnScore(() => (chat && p.plain ? atScore(DASHBOARD_SCORE, () => spawnOne(p, more)) : spawnOne(p, more))));
+    } finally {
+      fs.closeSync(out);
+    }
+    if (chat && !scopesOn()) say('Inbox runs inside this chat\'s scope and ends with this chat (archived, deleted or put aside): a scope of its own could not be made here.');
     c.unref?.();
     c.on?.('error', () => {});
     child = c;
@@ -366,7 +382,7 @@ export function makeDesk(deps = {}) {
     }
     return ended;
   }
-  const notEnded = () => `Desk did not end within ${Math.round((endWaitMs + Math.min(KILL_WAIT_MS, endWaitMs)) / 1000)} seconds`;
+  const notEnded = () => `Inbox did not end within ${Math.round((endWaitMs + Math.min(KILL_WAIT_MS, endWaitMs)) / 1000)} seconds`;
 
   /** Desk's name on the public link, when the link is on: the Custom address gets one entry, the Temporary one its second address. */
   async function nameOn(port, say) {
@@ -374,17 +390,17 @@ export function makeDesk(deps = {}) {
     if (!sw.on) return;
     if (sw.kind === 'custom') {
       const f = link.fixed() || {};
-      if (f.mode !== 'named') return say('With a tunnel token, add Desk\'s name in the Cloudflare dashboard yourself.');
+      if (f.mode !== 'named') return say('With a tunnel token, add Inbox\'s name in the Cloudflare dashboard yourself.');
       if ((f.extra || []).some((x) => x.addon === DESK_ADDON)) return;
       const name = deskName(f.hostname);
-      if (!name) return say('Desk\'s name would be too long for a host name: Desk has no public address.');
+      if (!name) return say('Inbox\'s name would be too long for a host name: Inbox has no public address.');
       const r = await link.step('add-service', { port, hostname: name, confirmed: true }, { internal: DESK_ADDON, onLine: say });
-      return say(r && r.ok ? `Desk has the address https://${name}` : `Desk has no public address: ${(r && r.error) || 'the name was not added'}`);
+      return say(r && r.ok ? `Inbox has the address https://${name}` : `Inbox has no public address: ${(r && r.error) || 'the name was not added'}`);
     }
     const t = link.temporary();
     if (t && Number(t.port) === Number(port)) return;
     const r = await link.temporaryStep('add-service', { port, confirmed: true }, {});
-    say(r && r.ok ? `Desk has the temporary address ${r.url} (it changes at every start)` : `Desk has no public address: ${(r && r.error) || 'none was given'}`);
+    say(r && r.ok ? `Inbox has the temporary address ${r.url} (it changes at every start)` : `Inbox has no public address: ${(r && r.error) || 'none was given'}`);
   }
 
   async function nameOff(port, say) {
@@ -401,9 +417,9 @@ export function makeDesk(deps = {}) {
       lines.push(l);
       onLine(l);
     };
-    if (!installed().ok) return { ok: false, error: 'Desk is not installed yet: Turn on installs it first.' };
+    if (!installed().ok) return { ok: false, error: 'Inbox is not installed yet: Turn on installs it first.' };
     const sock = deskSocket(platform);
-    if (socketTooLong(sock, platform)) return { ok: false, error: `Hoprig's state folder is too deep for Desk's local socket (${sock.length} characters, at most 103): set HOPRIG_STATE_DIR to a shorter folder.` };
+    if (socketTooLong(sock, platform)) return { ok: false, error: `Hoprig's state folder is too deep for Inbox's local socket (${sock.length} characters, at most 103): set HOPRIG_STATE_DIR to a shorter folder.` };
     // Both folders before the process: its permission flags name their real paths.
     ownerDir(deskKeyDir());
     ownerDir(deskDataDir());
@@ -411,7 +427,7 @@ export function makeDesk(deps = {}) {
     try {
       (deps.workToken || deskWorkToken)();
     } catch (e) {
-      say(`Desk has no Work token, so "Make a task" will not work: ${e.message}`);
+      say(`Inbox has no Work token, so "Make a task" will not work: ${e.message}`);
     }
     const st = deskSettings();
     saveDesk({ on: true, port: st.port });
@@ -421,10 +437,10 @@ export function makeDesk(deps = {}) {
         const plan = servicePlan(addon, { platform });
         const made = await makeService(plan, { run: svc });
         for (const l of made.lines || []) say(l);
-        if (!made.ok) return { ok: false, error: `Desk's service was not made: ${(made.lines || []).at(-1) || plan.sentence || 'no reason given'}` };
+        if (!made.ok) return { ok: false, error: `Inbox's service was not made: ${(made.lines || []).at(-1) || plan.sentence || 'no reason given'}` };
       } else {
         if (!(await endSpawned())) return { ok: false, error: `${notEnded()}: it was not started twice.` };
-        spawnDesk();
+        await spawnDesk(say);
       }
       let s = null;
       for (let t = 0; t < startWaitMs && !s; t += 250) {
@@ -433,10 +449,15 @@ export function makeDesk(deps = {}) {
       }
       if (!s) {
         const said = lastLines(logFile());
-        return { ok: false, error: `Desk did not answer within ${Math.round(startWaitMs / 1000)} seconds.${said ? ` It said: ${said}` : ''}` };
+        return { ok: false, error: `Inbox did not answer within ${Math.round(startWaitMs / 1000)} seconds.${said ? ` It said: ${said}` : ''}` };
       }
     } else already = true;
     await nameOn(st.port, say);
+    // An email account whose libraries are not here (a restore on a new computer, a newer lock): installed now.
+    if ((await look())?.numbers?.some((n) => n.kind === 'email')) {
+      const m = await mailLibs().catch((e) => ({ ok: false, error: e.message }));
+      if (!m?.ok) say(m?.error || 'The mail libraries were not installed.');
+    }
     // After a restore: every QR number asks to be linked again (its link is never in a backup).
     if (deskSettings().restored) {
       try {
@@ -447,7 +468,7 @@ export function makeDesk(deps = {}) {
       }
     }
     const a = deskAddress({ fixed: link.fixed, temporary: link.temporary, port: st.port });
-    return { ok: true, url: a.url || null, already, said: a.url ? `Desk runs: ${a.url}` : 'Desk runs, on this computer only: set up the public link to open it from elsewhere.' };
+    return { ok: true, url: a.url || null, already, said: a.url ? `Inbox runs: ${a.url}` : 'Inbox runs, on this computer only: set up the public link to open it from elsewhere.' };
   };
 
   addon.stop = async ({ onLine = () => {} } = {}) => {
@@ -457,11 +478,11 @@ export function makeDesk(deps = {}) {
     const plan = removalPlan(ID, addon.title, { platform, own: true });
     if (plan && fs.existsSync(plan.file)) {
       const r = await removeService(plan, { run: svc });
-      if (r && r.ok === false) return { ok: false, error: `Desk's service was not removed: ${(r.lines || []).at(-1) || 'no reason given'}` };
+      if (r && r.ok === false) return { ok: false, error: `Inbox's service was not removed: ${(r.lines || []).at(-1) || 'no reason given'}` };
     }
     if (!(await endSpawned())) return { ok: false, error: `${notEnded()}.` };
     last = { at: 0, status: null };
-    return { ok: true, said: 'Desk is off. Its chats, numbers and settings stay on this computer.' };
+    return { ok: true, said: 'Inbox is off. Its chats, numbers and settings stay on this computer.' };
   };
 
   /** A restore's stop: the process ends, and the owner's setting, the service file and Desk's name stay as they are. */
@@ -498,12 +519,12 @@ export function makeDesk(deps = {}) {
   /** Open Desk: a one-use ticket of 60 s that signs the owner in, in the address's #signin= part (never sent to a server). */
   addon.openUrl = async () => {
     const key = readLocalKey();
-    if (!key) return { ok: false, error: 'Desk is off: turn it on first.' };
+    if (!key) return { ok: false, error: 'Inbox is off: turn it on first.' };
     let t;
     try {
       t = await call('POST /local/ticket', {}, { key, socket: deskSocket(platform) });
     } catch {
-      return { ok: false, error: 'Desk does not answer: turn it on again.' };
+      return { ok: false, error: 'Inbox does not answer: turn it on again.' };
     }
     const st = deskSettings();
     const a = deskAddress({ fixed: link.fixed, temporary: link.temporary, port: st.port });
@@ -520,4 +541,8 @@ export function makeDesk(deps = {}) {
 export const desk = makeDesk();
 
 /** After a restore of Desk's store: its next start asks every QR number to be linked again (src/backup/desk.mjs). */
-export const markRestored = () => saveDesk({ restored: true });
+export const markRestored = () => {
+  fs.mkdirSync(deskDataDir(), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(restoredFile(), '', { mode: 0o600 });
+  saveDesk({ restored: true });
+};

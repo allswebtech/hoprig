@@ -48,7 +48,7 @@
 //    the real sudo, with `<tmp>/own` before the traps) runs the real program: the shell/execvp follows the link, and
 //    the wrap sees only the bare name, not which file on PATH it resolves to. A full path to such a link IS caught
 //    (above). Covered by nothing else; a contributor would have to name a link after a trapped program on purpose.
-//    What would hold it: a rule that names a symlink of a trapped name under test/. Said in AGENTS.md.
+//    What would hold it: a rule that names a symlink of a trapped name under test/. Said in test/AGENTS.md.
 //  - `env -i` (also `env -iX`, `env -`, `--ignore-environment`), `env -u PATH` / `--unset=PATH` / `-uPATH`, or a
 //    `PATH=` reset, in a COMMAND STRING throws the sealed PATH away (with -i, the whole environment): the program
 //    after it is searched on the system's folders, where no trap is. The wrap
@@ -58,7 +58,7 @@
 //    variables into env's own arguments (sealEnvArgv in tools/test-seal.cjs), so the program it runs still finds the traps first. The
 //    one argv form left to the rule is `-S`/`--split-string`, whose string holds the whole command. A command built in
 //    a variable and handed to exec/execSync (`const c = 'env -i sudo…'; execSync(c)`) is caught by neither: a shell
-//    string the wrap cannot read and a line the rule cannot see. Said in AGENTS.md.
+//    string the wrap cannot read and a line the rule cannot see. Said in test/AGENTS.md.
 //  - A command handed to a program that starts it itself is sealed for env and for GNU timeout, nice, nohup, stdbuf
 //    and util-linux setsid (a full path to a trapped name goes to its trap, test/seal.test.mjs). Not for the others of
 //    that kind (xargs, flock, script, unshare, chrt, taskset, ionice, an option those five do not know): such a

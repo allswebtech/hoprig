@@ -415,7 +415,7 @@ page on GitHub.
 
 ## What Tia can do, and what she cannot
 
-Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54 commands, 438 changes in the dashboard, 12 skills). Tia does 125 of them with a tool of hers, 6 more by another route of the same effect, and 393 are not hers. A test holds the file to the code: a new command or route without a row fails it.
+Every act of Hoprig is one row of `src/assistant/inventory.json`: 535 in all (54 commands, 446 changes in the dashboard, 12 skills). Tia does 131 of them with a tool of hers, 12 more by another route of the same effect, and 392 are not hers. A test holds the file to the code: a new command or route without a row fails it.
 
 ### What she does
 
@@ -461,6 +461,8 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 | `POST /api/automation/schedules` | manage_automation add_schedule, manage_automation change_schedule, manage_automation delete_schedule | asks you when the facts say so; always asks you |
 | `POST /api/addons/<id>/(install|update|start|stop)` | manage_computer addon | always asks you |
 | `POST /api/public-link` | manage_computer public_link | does it (the rest is yours: turning it on opens the computer to the internet, your own press; she only turns it off or opens that page) |
+| `POST /api/gatewayhost/<id>/combos/make` | hoprig_act gateway-combo | always asks you |
+| `POST /api/gatewayhost/<id>/combos/<id>/remove` | hoprig_act gateway-combo | always asks you |
 | `POST /api/pcsetup/setup` | manage_computer set_up | always asks you |
 | `POST /api/pcsetup/fix` | manage_computer setup_fix | always asks you |
 | `POST /api/pcsetup/install` | manage_project install | always asks you |
@@ -515,6 +517,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 | `POST /api/machine/label` | manage_computer rename | does it |
 | `POST /api/machines/<id>/rename` | manage_computer rename | does it |
 | `POST /api/updates/restart` | manage_computer restart_dashboard, hoprig_act restart-hoprig | always asks you |
+| `POST /api/providers/<id>/set` | hoprig_act provider-set | always asks you |
 | `POST /api/work/missions` | manage_work goal | always asks you |
 | `POST /api/work/missions/<id>/stop` | manage_work mission_stop | always asks you |
 | `POST /api/work/missions/<id>/add` | manage_work mission_add | always asks you |
@@ -539,6 +542,9 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 | `act undo-act` | hoprig_act undo-act | asks you when the facts say so |
 | `act auto-order` | hoprig_act auto-order | always asks you |
 | `act auto-mode` | hoprig_act auto-mode | always asks you |
+| `act provider-set` | hoprig_act provider-set | always asks you |
+| `act provider-check` | hoprig_act provider-check | always asks you |
+| `act gateway-combo` | hoprig_act gateway-combo | always asks you |
 | `act change-setting` | hoprig_act change-setting | always asks you |
 | `act list-acts` | hoprig_act list | does it |
 | `act watch-session` | watch_session | does it |
@@ -551,28 +557,27 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 
 | Act | Her tool | Why |
 |---|---|---|
+| `POST /api/accounts/<id>/model` | hoprig_act provider-set | provider-set writes the model and the small model on your card; the key is not entered again. |
+| `POST /api/accounts/<id>/label` | hoprig_act provider-set | provider-set writes the name to show on your card. |
+| `POST /api/accounts/<id>/auto` | hoprig_act auto-order | auto-order puts a provider in the Auto order, and auto-mode writes the whole order. |
 | `POST /api/pcsetup/clone` | manage_project get | Cloning repositories into the projects folder is what her get action does by name. |
 | `POST /api/pcsetup/tool` | manage_computer update | Installing a coding tool from Setup is what her update action does, with its card. |
 | `POST /api/pcsetup/project/start` | start_chat | A new project's first session is a chat she can start in its folder, with the brief as its message. |
 | `POST /api/onboarding/install-claude` | manage_computer update | Installing Claude Code is her update action, with its card. |
 | `POST /api/system/processes/end` | manage_computer end_process | The desktop's Task manager ends a process the same way her end_process action does, with its card. |
 | `POST /api/pcsetup/project/command/start` | start_chat | A new project's first session is a chat she can start in its folder, with the brief as its message. |
+| `POST /api/providers/<id>/check` | hoprig_act provider-check | provider-check runs the same round, on your card. |
+| `POST /api/providers/<id>/mend` | hoprig_act provider-set | provider-set writes the model map the check offers, on your card. |
+| `POST /api/providers/<id>/map` | hoprig_act provider-set | provider-set turns the model map on or off, on your card. |
 
 ### What stays yours
 
-**Money and prices: what a provider costs, which provider billed by use or model is used** (9):
+**Money and prices: what a provider costs, which provider billed by use or model is used** (2):
 
 - `POST /api/profiles/<id>/available`: Marking a provider usable again decides which provider spends next.
-- `POST /api/gatewayhost/<id>/combos/make`: A combo decides which provider answers a model name, and so what is spent.
-- `POST /api/gatewayhost/<id>/combos/<id>/remove`: A combo decides which provider answers a model name, and so what is spent.
-- `POST /api/accounts/<id>/model`: A provider's model and its place in Auto mode decide what is spent.
-- `POST /api/accounts/<id>/auto`: A provider's model and its place in Auto mode decide what is spent.
 - `POST /api/skills/learned/look`: A look at your work for skills is a paid model call you start yourself.
-- `POST /api/providers/<id>/check`: A check sends requests to the provider's own endpoint, which may be a paid one.
-- `POST /api/providers/<id>/mend`: A provider's model map decides which paid model its sessions use.
-- `POST /api/providers/<id>/map`: Turning a provider's model map on or off decides which paid model its sessions use.
 
-**A sign-in, a password, a key or a token, and who may control this computer** (128):
+**A sign-in, a password, a key or a token, and who may control this computer** (127):
 
 - `hoprig add`: Adding a provider handles its key or its sign-in.
 - `hoprig rm`: Removing a provider deletes the file that holds its key or sign-in.
@@ -613,7 +618,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/gateways/keys/<id>/remove`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/add`: Sharing a gateway makes and removes the keys other computers sign in with.
 - `POST /api/gateways/use`: Sharing a gateway makes and removes the keys other computers sign in with.
-- `POST /api/addons/desk/open`: Open Desk signs you in to Desk with a one-use ticket: your own press on your own dashboard.
+- `POST /api/addons/desk/open`: Open Inbox signs you in to Inbox with a one-use ticket: your own press on your own dashboard.
 - `POST /api/gatewayhost/<id>/password`: A gateway's own password is set by you, on its Health row.
 - `POST /api/gatewayhost/<id>/first`: A gateway's first password is shown once, to you, on its page.
 - `POST /api/gatewayhost/<id>/accounts/<id>/test`: An account of the gateway holds a provider key or sign-in: testing, turning it off and removing it are your own presses on Providers.
@@ -633,7 +638,6 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/accounts/probe`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/test`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/save`: Adding, testing, naming or removing a provider handles its key or its sign-in.
-- `POST /api/accounts/<id>/label`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/<id>/test`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/codex-signin`: Adding, testing, naming or removing a provider handles its key or its sign-in.
 - `POST /api/accounts/<id>/signout`: Adding, testing, naming or removing a provider handles its key or its sign-in.
@@ -735,7 +739,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 **Anything sent out of the computer or opened to the internet** (22):
 
 - `hoprig field`: Field reports leave the computer only by your choice.
-- `hoprig desk`: Desk links your WhatsApp numbers and holds your customers' chats: turning it on, linking, unlinking and exporting are your own, in your own terminal.
+- `hoprig desk`: Inbox links your WhatsApp numbers and holds your customers' chats: turning it on, linking, unlinking and exporting are your own, in your own terminal.
 - `POST /api/host/<id>/subdomain`: A new subdomain answers on the internet, on a panel outside this computer.
 - `POST /api/host/<id>/addon`: A new domain answers on the internet, on a panel outside this computer.
 - `POST /api/host/<id>/docroot`: What a live site serves changes, on a panel outside this computer.
@@ -851,7 +855,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/work/missions/off`: Tia OFF is your own press on the switch of her work by herself.
 - `POST /api/chat-preview/<id>/answer`: Your Start it or Not now on a preview's card in a chat is your own tap; Tia has no way to it.
 
-**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (63):
+**Your yes to something you read on your own page (a diff, a proposal, a need): the page is the card** (66):
 
 - `hoprig preview`: Listing and stopping the previews of this computer from the terminal is your own command; the page does the same on All previews.
 - `hoprig adopt`: Adopting is your yes to the plan per project you read; its apply copies outside any session's folder and its retire removes the originals.
@@ -916,6 +920,9 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/move/back/refuse`: Saying Not now to the old hub that asks for Hoprig back is your own press on this computer's own page.
 - `POST /api/move/back/ask`: The old hub asks for Hoprig back with its back right only, for seven days: it only puts a card on this computer's page.
 - `POST /api/move/back/step`: The steps of a move back come from the old hub's back right only, and only after your press of Move it back here.
+- `POST /api/tools/<id>/add`: Adding a tool downloads it to this computer: your own press on the Tools page, where its size is shown.
+- `POST /api/tools/<id>/stop`: Stopping a tool that is being added is your own press, on the Tools page where its progress shows.
+- `POST /api/tools/<id>/remove`: Removing a tool deletes its files from this computer: your own press on the Tools page.
 
 **Work in a project's files and git, which a coding session she starts does inside its folder** (10):
 
@@ -930,7 +937,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/code/git/discard`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 - `POST /api/code/git/commit`: Editing files and git in the code editor is the work a coding session she starts does inside its folder.
 
-**Not an act of a person: a view of the page, a file from your device, a program's own door** (56):
+**Not an act of a person: a view of the page, a file from your device, a program's own door** (60):
 
 - `hoprig hook`: Claude Code starts it for a hook event; no person runs it.
 - `hoprig router`: The local router is a program's own door, started by the dashboard.
@@ -969,6 +976,7 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/previews/stop`: Stopping one preview from the list of all previews is your own press.
 - `POST /api/previews/stop-all`: Stopping every preview of this computer is your own press on the list of all previews, after one question.
 - `POST /api/previews/command`: This is the door of the command line on this computer (hoprig preview), reached only with the preview command token.
+- `POST /api/chat-setup/config`: It is the door of one App chat's settings tool, reached only with that chat's own token while your own message runs, never by a person.
 - `POST /api/chat-setup/preview`: It is the door of one App chat's preview tool, reached only with that chat's own token while your own message runs, never by a person.
 - `POST /api/preview/address`: Getting the address of a preview (set up previews on your domain, a temporary address, installing cloudflared) is your own press on the Preview sheet.
 - `POST /api/preview/check`: The Check opens the running site in a browser and shows you pictures: it is for your eyes on the Preview sheet.
@@ -988,6 +996,9 @@ Every act of Hoprig is one row of `src/assistant/inventory.json`: 524 in all (54
 - `POST /api/preview/ios/workflow`: Writing the iPhone workflow into the app is your own press on the Preview sheet; it writes .github/workflows/hoprig-ios.yml.
 - `POST /api/preview/ios/run`: Running the app's Simulator test on a Mac of yours, else on GitHub's Mac, is your own press on the Preview sheet; on GitHub's Mac it spends your GitHub minutes.
 - `hoprig keep`: The service manager runs it while the dashboard is down; no person or Tia does.
+- `POST /api/tools/<id>/upload`: The file you choose on a tool's page is sent from your device to this computer.
+- `POST /api/tools/<id>/run`: Running a tool is a form on its own page: you give it your words or your file and read the result there.
+- `POST /api/tools/jobs/<id>/stop`: The Stop of a job on a tool's own page, beside how far it is.
 
 <!-- /tia-acts -->
 

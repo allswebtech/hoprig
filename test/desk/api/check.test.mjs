@@ -16,6 +16,7 @@ const K = await import('../../../src/desk/api/keys.mjs');
 const C = await import('../../../src/desk/api/check.mjs');
 const P = await import('../../../src/desk/paths.mjs');
 const F = await import('./fixtures/meta.mjs');
+const { channelOf } = await import('../../../src/desk/channels/registry.mjs');
 const { fakeGraph } = await import('./fakegraph.mjs');
 
 const g = await fakeGraph();
@@ -52,10 +53,10 @@ test('keys: written in the key folder with mode 600, read back, removed; a bad i
   K.writeApiKeys('n_api_keys1', { token: F.TOKEN, appSecret: F.APP_SECRET, verifyToken: vt, phoneNumberId: F.PHONE_NUMBER_ID, businessId: null, tokenEnds: null });
   assert.equal(K.readApiKeys('n_api_keys1').tokenEnds, null);
   assert.equal(K.readApiKeys('n_api_keys1').businessId, null);
-  K.removeApiKeys('n_api_keys1');
+  channelOf('api').forget('n_api_keys1'); // what Unlink does
   assert.equal(fs.existsSync(file), false);
   assert.equal(K.readApiKeys('n_api_keys1'), null);
-  K.removeApiKeys('n_api_keys1'); // twice is fine
+  channelOf('api').forget('n_api_keys1'); // twice is fine
   assert.throws(() => K.writeApiKeys('../x', { token: F.TOKEN, appSecret: F.APP_SECRET, verifyToken: vt, phoneNumberId: F.PHONE_NUMBER_ID }), /number id/);
   for (const bad of [{ token: 'a\nWHATSAPP_APP_SECRET=x' }, { appSecret: '' }, { verifyToken: 'has space' }, { phoneNumberId: 'abc' }]) {
     assert.throws(() => K.writeApiKeys('n_api_keys2', { token: F.TOKEN, appSecret: F.APP_SECRET, verifyToken: vt, phoneNumberId: F.PHONE_NUMBER_ID, ...bad }), /not a/, JSON.stringify(Object.keys(bad)));

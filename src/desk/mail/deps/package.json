@@ -1,0 +1,11 @@
+{
+  "name": "hoprig-desk-mail-deps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The mail libraries of Hoprig's Inbox (IMAP and SMTP), installed only when an email account is added: npm ci --ignore-scripts from this folder's exact lock into a folder of its own (src/desk/mail/libs.mjs).",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "imapflow": "2.16.0",
+    "nodemailer": "11.4.1"
+  }
+}

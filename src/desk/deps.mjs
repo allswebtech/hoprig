@@ -94,7 +94,7 @@ export function entryOf(pkg) {
 
 /** Import one of Desk's libraries from `dir` (never from Hoprig's own node_modules, never from the global ones). */
 export async function importDep(name, dir = deskToolsDir()) {
-  if (!Object.hasOwn(DESK_DEPS, name)) throw new Error(`not one of Desk's libraries: ${name}`);
+  if (!Object.hasOwn(DESK_DEPS, name)) throw new Error(`not one of Inbox's libraries: ${name}`);
   const root = path.join(dir, 'node_modules', ...name.split('/'));
   const entry = path.resolve(root, entryOf(readJson(path.join(root, 'package.json'))));
   if (!entry.startsWith(root + path.sep)) throw new Error(`the entry of ${name} lies outside it`);

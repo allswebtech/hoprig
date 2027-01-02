@@ -265,11 +265,11 @@ export function describe(status, name, extra = '', { error = false } = {}) {
 
 /** The words of each kind Desk may push: closed, so nothing of a customer is ever in a push. `label`: a number's own short label. */
 export const DESK_PUSH = Object.freeze({
-  'chat-waits': { title: ({ count }) => (count > 1 ? `Desk: ${count} chats wait for a person` : 'Desk: a chat waits for a person'), message: 'Open Desk to answer.' },
-  'link-ended': { title: ({ label }) => `Desk: ${label} is no longer linked`, message: 'Link WhatsApp again in Desk: Settings, Numbers.' },
-  'token-ends': { title: ({ label }) => `Desk: the API token of ${label} ends soon`, message: 'Make a new token at Meta and paste it in Desk.' },
-  'token-ended': { title: ({ label }) => `Desk: the API token of ${label} ended`, message: 'Make a new token at Meta and paste it in Desk.' },
-  'rule-proposed': { title: () => 'Desk: Tia suggests a rule', message: 'Look at it in Desk: Rules.' },
+  'chat-waits': { title: ({ count }) => (count > 1 ? `Inbox: ${count} chats wait for a person` : 'Inbox: a chat waits for a person'), message: 'Open Inbox to answer.' },
+  'link-ended': { title: ({ label }) => `Inbox: ${label} is no longer linked`, message: 'Link WhatsApp again in Inbox: Settings, Numbers.' },
+  'token-ends': { title: ({ label }) => `Inbox: the API token of ${label} ends soon`, message: 'Make a new token at Meta and paste it in Inbox.' },
+  'token-ended': { title: ({ label }) => `Inbox: the API token of ${label} ended`, message: 'Make a new token at Meta and paste it in Inbox.' },
+  'rule-proposed': { title: () => 'Inbox: Tia suggests a rule', message: 'Look at it in Inbox: Rules.' },
 });
 
 /** A number's label as a push may say it: plain, short, never anything that looks like a secret; else "a number". */

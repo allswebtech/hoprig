@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { binFile, stateDir } from '../paths.mjs';
 import { filedProcess, freshAfter, system } from '../procid.mjs';
-import { replaceFile } from '../replacefile.mjs';
+import { replaceFile, writeTmp } from '../replacefile.mjs';
 
 export const dashboardFile = () => path.join(stateDir(), 'dashboard.json');
 
@@ -45,7 +45,7 @@ export function writeDashboardFile({ host, port }) {
   try {
     fs.mkdirSync(stateDir(), { recursive: true, mode: 0o700 });
     const tmp = `${dashboardFile()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ pid: process.pid, proc: system.self(), host, port, at: Date.now(), state: stateKey(), key: KEY, version: VERSION }) + '\n', { mode: 0o600 });
+    writeTmp(tmp, JSON.stringify({ pid: process.pid, proc: system.self(), host, port, at: Date.now(), state: stateKey(), key: KEY, version: VERSION }) + '\n', { mode: 0o600 });
     replaceFile(tmp, dashboardFile());
   } catch {
     /* only a hint for other commands; the dashboard runs without it */
@@ -77,6 +77,14 @@ export function runningDashboard({ ident = system } = {}) {
   } catch {
     return null;
   }
+}
+
+/** Where this dashboard listens, from inside its own process (dashboard.json, written as it starts); else null. */
+export function ownAddress() {
+  const d = runningDashboard();
+  if (!d || d.pid !== process.pid) return null;
+  const host = ['0.0.0.0', '::', ''].includes(d.host) ? '127.0.0.1' : d.host.includes(':') ? `[${d.host}]` : d.host;
+  return `http://${host}:${d.port}`;
 }
 
 /** The key of the dashboard running now (runningDashboard's), for GET /api/local/facts; null when none runs. */

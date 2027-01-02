@@ -20,21 +20,21 @@ import { desk as theDesk, deskSettings } from './desk.mjs';
 import { NUMBER_ID, deskDataDir, deskSocket } from '../desk/paths.mjs';
 import { TO_DESK, callDesk, readLocalKey } from '../desk/localapi.mjs';
 
-export const USAGE = `usage: hoprig desk                    Desk, the WhatsApp inbox: on or off, its address, each number, what waits
-       hoprig desk on | off           turn Desk on (it installs its libraries the first time) or off (its chats stay)
+export const USAGE = `usage: hoprig desk                    Inbox (your WhatsApp numbers): on or off, its address, each number, what waits
+       hoprig desk on | off           turn Inbox on (it installs its libraries the first time) or off (its chats stay)
        hoprig desk link [--phone <number>]
                                       link a WhatsApp number: a QR code to scan here, or with --phone (the number
                                       with its country code) an 8-character code to type on the phone
        hoprig desk unlink <number>    log that number out on WhatsApp and delete its keys
        hoprig desk export [--contact <id>]
-                                      one JSON file of everything in Desk, or of one contact
-       hoprig desk api-check [off]    for a check only: allow Connect the WhatsApp API on Desk's temporary
+                                      one JSON file of everything in Inbox, or of one contact
+       hoprig desk api-check [off]    for a check only: allow Connect the WhatsApp API on Inbox's temporary
                                       address until that address changes (real use needs the Custom public link)`;
 
 const LINK_WAIT_MS = 3 * 60_000;
 const PHONE = /^\+?[0-9]{8,15}$/;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const NOT_HERE = (what) => `${what} is not in this build of Desk's local routes yet: use Desk's page (hoprig desk on, then Open Desk in the dashboard).`;
+const NOT_HERE = (what) => `${what} is not in this build of Inbox's local routes yet: use Inbox's page (hoprig desk on, then Open Inbox in the dashboard).`;
 
 /**
  * `o` (tests): desk (the add-on), call (callDesk), routes (TO_DESK), env, out, err, cwd, now, qr (text → lines),
@@ -56,11 +56,11 @@ export async function main(args = [], o = {}) {
   const local = (route, body) => {
     if (!Object.hasOwn(routes, route)) return Promise.reject(Object.assign(new Error(NOT_HERE(route)), { missing: true }));
     const key = readLocalKey();
-    if (!key) return Promise.reject(new Error('Desk is off: turn it on first (hoprig desk on).'));
+    if (!key) return Promise.reject(new Error('Inbox is off: turn it on first (hoprig desk on).'));
     return call(route, body, { key, socket: deskSocket() });
   };
   const fails = (e) => {
-    err(e && e.missing ? e.message : `Desk did not answer: ${(e && e.message) || 'no reason given'}. Is it on? hoprig desk`);
+    err(e && e.missing ? e.message : `Inbox did not answer: ${(e && e.message) || 'no reason given'}. Is it on? hoprig desk`);
     return 1;
   };
 
@@ -68,16 +68,16 @@ export async function main(args = [], o = {}) {
     if (rest.length) return usage(err);
     const st = deskSettings();
     if (!st.on) {
-      out('Desk is off. Turn it on: hoprig desk on');
+      out('Inbox is off. Turn it on: hoprig desk on');
       return 0;
     }
     const s = await desk.look();
     if (!s) {
-      out('Desk is on but does not answer. Start it again: hoprig desk on');
+      out('Inbox is on but does not answer. Start it again: hoprig desk on');
       return 1;
     }
     const a = desk.address();
-    out(a.url ? `Desk is on: ${a.url}` : 'Desk is on, on this computer only: set up the public link to open it from elsewhere.');
+    out(a.url ? `Inbox is on: ${a.url}` : 'Inbox is on, on this computer only: set up the public link to open it from elsewhere.');
     for (const n of s.numbers) out(`  ${n.label} (${n.kind === 'qr' ? 'QR' : 'API'}, ${n.id}): ${n.state}${n.phone ? `, +${n.phone}` : ''}`);
     if (!s.numbers.length) out('  No WhatsApp number yet: hoprig desk link');
     out(`${s.waiting} chat${s.waiting === 1 ? '' : 's'} wait${s.waiting === 1 ? 's' : ''}, ${s.rulesToApprove} rule${s.rulesToApprove === 1 ? '' : 's'} to approve.`);
@@ -94,9 +94,9 @@ export async function main(args = [], o = {}) {
       return 0;
     }
     if (!(await desk.status()).installed) {
-      out('Installing Desk\'s libraries from its exact lock…');
+      out('Installing Inbox\'s libraries from its exact lock…');
       const i = await desk.install({ onLine: say });
-      if (!i.ok) return err(i.error || 'Desk\'s libraries were not installed.'), 1;
+      if (!i.ok) return err(i.error || 'Inbox\'s libraries were not installed.'), 1;
     }
     const r = await desk.start({ onLine: say });
     if (!r.ok) return err(r.error), 1;
@@ -120,7 +120,7 @@ export async function main(args = [], o = {}) {
     let shown = null;
     for (let t = 0; ; t += pollMs) {
       if (r.state === 'open') {
-        out(`Linked: ${r.number}. Desk brings the earlier chats in batches; hoprig desk shows how far.`);
+        out(`Linked: ${r.number}. Inbox brings the earlier chats in batches; hoprig desk shows how far.`);
         return 0;
       }
       if (r.state === 'ended') {
@@ -153,7 +153,7 @@ export async function main(args = [], o = {}) {
     if (rest.length !== 1 || !NUMBER_ID.test(rest[0])) return usage(err);
     try {
       const r = await local('POST /local/unlink', { number: rest[0] });
-      if (r.state !== 'unlinked') return err(`Desk has no number ${rest[0]}: hoprig desk lists them.`), 1;
+      if (r.state !== 'unlinked') return err(`Inbox has no number ${rest[0]}: hoprig desk lists them.`), 1;
     } catch (e) {
       return fails(e);
     }
@@ -169,11 +169,11 @@ export async function main(args = [], o = {}) {
     try {
       r = await local('POST /local/export', contact ? { contact } : {});
     } catch (e) {
-      if (contact && e && e.status === 404) return err(`Desk has no contact ${contact}.`), 1;
+      if (contact && e && e.status === 404) return err(`Inbox has no contact ${contact}.`), 1;
       return fails(e);
     }
     // Desk names a file of its own data folder; anything else is not taken (nor deleted).
-    if (!r || typeof r.file !== 'string' || !path.resolve(r.file).startsWith(path.resolve(deskDataDir()) + path.sep)) return err('Desk gave no export file of its own.'), 1;
+    if (!r || typeof r.file !== 'string' || !path.resolve(r.file).startsWith(path.resolve(deskDataDir()) + path.sep)) return err('Inbox gave no export file of its own.'), 1;
     const day = new Date(o.now ? o.now() : Date.now()).toISOString().slice(0, 10);
     const to = path.join(o.cwd || process.cwd(), `desk-export-${contact || 'all'}-${day}.json`);
     try {
@@ -202,17 +202,17 @@ export async function main(args = [], o = {}) {
       return 0;
     }
     if (r.state === 'custom') {
-      out('Desk has the Custom public link: Connect the WhatsApp API needs nothing more.');
+      out('Inbox has the Custom public link: Connect the WhatsApp API needs nothing more.');
       return 0;
     }
     if (r.state === 'none') {
-      err('Desk has no temporary address now: turn the public link on (Temporary) first.');
+      err('Inbox has no temporary address now: turn the public link on (Temporary) first.');
       return 1;
     }
-    out(`For a check only: Connect the WhatsApp API is allowed on Desk's temporary address ${r.url}.`);
-    out('Meta\'s messages stop when that address changes. Real use needs the Custom public link: Add-ons, Public link.');
-    out('Once the Custom public link is set, paste the number\'s new callback address into Meta again (Desk, Settings, Numbers, Callback address).');
-    out('It ends by itself when Desk starts again or the address changes; hoprig desk api-check off ends it now.');
+    out(`For a check only: Connect the WhatsApp API is allowed on Inbox's temporary address ${r.url}.`);
+    out('Meta\'s messages stop when that address changes. Real use needs the Custom public link: Settings, Public link.');
+    out('Once the Custom public link is set, paste the number\'s new callback address into Meta again (Inbox, Settings, Numbers, Callback address).');
+    out('It ends by itself when Inbox starts again or the address changes; hoprig desk api-check off ends it now.');
     return 0;
   }
 

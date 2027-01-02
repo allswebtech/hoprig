@@ -24,13 +24,18 @@ export const LOCAL_LIMIT = 256 * 1024;
 export const LOCAL_TIMEOUT_MS = 15_000;
 /** Tia's call takes longer: a model answers it (the dashboard's own limit for her call is shorter than this). */
 export const TIA_TIMEOUT_MS = 120_000;
+/** A recording of an hour takes minutes, and one is written down at a time. */
+export const TRANSCRIBE_TIMEOUT_MS = 20 * 60_000;
+/** An install of libraries takes longer than a look. */
+export const INSTALL_TIMEOUT_MS = 10 * 60_000;
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 
 const Person = { id: 'string:64', name: 'string:200' };
 /** The shapes of both directions: `route` is "<METHOD> <path>", `body` null for a GET. */
 export const RECORDS = Object.freeze({
-  NumberState: { id: 'id', kind: 'enum:qr|api', label: 'string:60', state: 'enum:new|linking|open|retrying|ended|relink|token', phone: 'phone?' },
+  NumberState: { id: 'id', kind: 'string:20', label: 'string:60', state: 'enum:new|linking|open|retrying|ended|relink|token', phone: 'phone?' },
   TokenEnd: { number: 'id', at: 'ms' },
+  PostCounts: { failed: 'int', drafts: 'int', scheduled: 'int' },
   TeamPerson: { ...Person, linked: 'bool' },
   ChatLine: { who: 'enum:contact|person|rule|phone', at: 'ms', text: 'string:4000' },
   Answer: { id: 'string:64', text: 'string:4000' },
@@ -41,7 +46,7 @@ export const TO_DESK = Object.freeze({
   /** Desk's state for the Add-ons row, the Needs-you row and `hoprig desk`. */
   'GET /local/status': {
     body: null,
-    answer: { schema: 'int', numbers: ['NumberState'], waiting: 'int', rulesToApprove: 'int', tokenEnds: ['TokenEnd'] },
+    answer: { schema: 'int', numbers: ['NumberState'], waiting: 'int', rulesToApprove: 'int', tokenEnds: ['TokenEnd'], posts: 'PostCounts?' },
   },
   /** Open Desk: a one-use ticket that signs the owner in within 60 s (the page takes it from the address's #fragment). */
   'POST /local/ticket': { body: {}, answer: { ticket: 'string:64', expiresAt: 'ms' } },
@@ -77,8 +82,18 @@ export const TO_DASHBOARD = Object.freeze({
    * raw answer: Desk parses it strictly. `resting`: her daily limit is reached.
    */
   'POST /api/desk/tia': {
-    body: { door: 'enum:draft|pick|propose', business: 'string:8000', answers: ['Answer'], chat: ['ChatLine'] },
-    answer: { state: 'enum:ok|resting|failed', text: 'string:8000?' },
+    // `ask`: what the team member asks for at an Assist door (assist/prompt.mjs).
+    body: { door: 'enum:draft|pick|propose|card|translate|write', business: 'string:8000', answers: ['Answer'], chat: ['ChatLine'], ask: 'string:4000?' },
+    answer: { state: 'enum:ok|resting|failed', text: 'string:8000?', costMicros: 'int?' },
+  },
+  /**
+   * The words of a voice note, by this computer's Speech to text tool (Desk may start no program). The dashboard reads
+   * the file of that message in Desk's media folder, so Desk names no path. `off`: the tool is not added, or ffmpeg is
+   * missing. `text` is empty when no speech was heard.
+   */
+  'POST /api/desk/transcribe': {
+    body: { message: 'id' },
+    answer: { state: 'enum:ok|off|failed', text: 'text?', lang: 'string:10?' },
   },
   /**
    * Tell a person of the team on his linked Telegram chat, in fixed words of one closed kind the owner approved, with Desk's link
@@ -95,6 +110,8 @@ export const TO_DASHBOARD = Object.freeze({
   },
   /** Make a task: one Work item through the Work token named Desk (the customer's words quoted in the note, as his). */
   'POST /api/desk/task': { body: { title: 'string:200', note: 'string:4000' }, answer: { id: 'string:100' } },
+  /** The first email account: the mail libraries installed from their exact lock (mail/install.mjs). */
+  'POST /api/desk/mail-libs': { body: {}, answer: { ok: 'bool', error: 'string:500?' } },
   /** The team's people (src/team/people.mjs), so the owner can add them to Desk: never a chat id or a token. */
   'GET /api/desk/people': { body: null, answer: { people: ['TeamPerson'] } },
   /** Desk's own public address (the Custom link's `<computer>-desk.<zone>`, or a temporary one), for sign-in links and Meta's callback. */
@@ -263,7 +280,7 @@ async function call(route, body, { key, timeoutMs, socketPath = null, base = nul
 
 /** The dashboard calls Desk (TO_DESK). `socket`: deskSocket() by default. */
 export function callDesk(route, body, { key, socket = deskSocket(), timeoutMs = LOCAL_TIMEOUT_MS } = {}) {
-  if (!Object.hasOwn(TO_DESK, route)) return Promise.reject(new Error(`not a route to Desk: ${route}`));
+  if (!Object.hasOwn(TO_DESK, route)) return Promise.reject(new Error(`not a route to Inbox: ${route}`));
   return call(route, body, { key, timeoutMs, socketPath: socket });
 }
 
@@ -280,8 +297,10 @@ export function dashboardBase(env = process.env) {
   }
 }
 
+const SLOW = { 'POST /api/desk/tia': TIA_TIMEOUT_MS, 'POST /api/desk/transcribe': TRANSCRIBE_TIMEOUT_MS, 'POST /api/desk/mail-libs': INSTALL_TIMEOUT_MS };
+
 /** Desk calls the dashboard (TO_DASHBOARD). `base`: dashboardBase() by default. */
-export function callDashboard(route, body, { key, base = dashboardBase(), timeoutMs = route === 'POST /api/desk/tia' ? TIA_TIMEOUT_MS : LOCAL_TIMEOUT_MS } = {}) {
+export function callDashboard(route, body, { key, base = dashboardBase(), timeoutMs = SLOW[route] ?? LOCAL_TIMEOUT_MS } = {}) {
   if (!Object.hasOwn(TO_DASHBOARD, route)) return Promise.reject(new Error(`not a route to the dashboard: ${route}`));
   if (!base) return Promise.reject(new Error('the dashboard\'s address is not set (HOPRIG_DESK_DASHBOARD)'));
   return call(route, body, { key, timeoutMs, base });

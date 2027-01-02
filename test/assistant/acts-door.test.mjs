@@ -65,13 +65,22 @@ test('the door lets through exactly what the door before it let through, route b
     // Stores (src/store/feature.mjs): new since the base, upload, promote and submit each pass only as the act of its own card.
     const STORE = /^POST (\/m\/alpha)?\/api\/store\/p\/[^/ ]+\/(upload|promote|submit) card(\S+) /;
     assert.ok(added.filter((x) => STORE.test(x)).length > 0 && added.filter((x) => STORE.test(x)).every((x) => STORE.exec(x)[3] === `a-store.p.${STORE.exec(x)[2]}`), 'a store act passes only on its own card');
-    assert.deepEqual(added.filter((x) => !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x) && !ALREADY.test(x) && !HOST.test(x) && !STORE.test(x)), [], 'the door lets something through that it did not let through at the base');
+    // Tools (src/tools/feature.mjs): new since the base, Add, its Stop and Remove each pass only as the act of its own card.
+    const TOOLS_ACT = /^POST (\/m\/alpha)?\/api\/tools\/[^/ ]+\/(add|stop|remove) card(\S+) /;
+    const TOOLS_CARD = { add: 'a-tools.add', stop: 'a-tools.add.stop', remove: 'a-tools.remove' };
+    assert.ok(added.filter((x) => TOOLS_ACT.test(x)).length > 0 && added.filter((x) => TOOLS_ACT.test(x)).every((x) => TOOLS_ACT.exec(x)[3] === TOOLS_CARD[TOOLS_ACT.exec(x)[2]]), 'Add, Stop and Remove of a tool pass only on their own card');
+    // Config from a chat or Tia (provideracts.mjs): reads of names only (a provider's model and map; on this computer a
+    // gateway's combos, from which the card of a removal is made), new since the base. Every write passes only on a card.
+    const CONFIG = /^GET ((\/m\/alpha)?\/api\/providers\/[a-z-]+\/health|\/api\/gatewayhost\/[a-z-]+\/combos) /;
+    assert.deepEqual(added.filter((x) => !TOOLS_ACT.test(x) && !NEW.some((re) => re.test(x)) && !PUBLISH.test(x) && !BRING.test(x) && !ALREADY.test(x) && !HOST.test(x) && !STORE.test(x) && !CONFIG.test(x)), [], 'the door lets something through that it did not let through at the base');
     assert.deepEqual([...was].filter((x) => !is.has(x)), [], 'the door refuses something that it let through at the base');
     // The class of the owner's own routes: the same, or a class where the base had none (stricter).
     const classOf = new Map(now.classes);
     // "owner" is a path the owner presses and no tool of hers has: the other computer's gate lets it by like a path with no class,
     // so a class now is only stricter. A real class stays the very same.
-    const lost = BASE.classes.filter(([p, cls]) => cls !== 'owner' && D.neverClassOf(p) !== cls).map(([p, cls]) => `${p} was ${cls}, now ${D.neverClassOf(p)}`);
+    // The gateway's combos were under its sign-ins; a combo holds no key, and since 2 Jan 2027 it is changed on one card.
+    const COMBOS = /^\/api\/gatewayhost\/[a-z-]+\/combos(\/|$)/;
+    const lost = BASE.classes.filter(([p, cls]) => cls !== 'owner' && !COMBOS.test(p) && D.neverClassOf(p) !== cls).map(([p, cls]) => `${p} was ${cls}, now ${D.neverClassOf(p)}`);
     // Only an address that no route of the server answers: a never route with a word more (the base's patterns ended in a tail).
     // The door refuses them all the same (not in its list); a route that has a tail of its own (drop/check) keeps its row.
     const extensions = lost.filter((x) => /\/(x|public-link) was /.test(x));
@@ -97,7 +106,7 @@ test('the derived door holds to the rows: no never row passes, every entry has a
     assert.ok(!D.ALLOW.some((e) => e.method === r.source.split(' ')[0] && e.re.test(sample)), `${r.source}: a never row is in ALLOW`);
   }
   assert.deepEqual(Object.keys(D.NEVER_ROUTES), Object.keys(A.NEVER_CLASSES));
-  assert.equal(D.ALLOW.length, 125); // with manage_work publish (src/work/publish.mjs)
+  assert.equal(D.ALLOW.length, 130); // with manage_work publish (src/work/publish.mjs), and a provider's and the gateway's combos' five
 });
 
 test('the other computer\'s gate looks at the address alone: no route she reaches sits on an address that is the owner\'s for another method', async () => {

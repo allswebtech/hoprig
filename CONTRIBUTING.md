@@ -27,7 +27,7 @@ node bin/hoprig.mjs demo   # the dashboard with sample data, no coding tool need
   on PATH), "A TEST STARTED A COMPUTER PROGRAM BY ITS FULL PATH" (give it facts or a stand-in; or, when only the real program
   proves it, name it in `HOPRIG_SEAL_REAL` with a reason), "A TEST KNOCKED ON
   THE DEFAULT PORT" (give its settings ports of their own). What each means, what the seal holds and what it does
-  not: AGENTS.md, "The suite cannot touch the computer it runs on".
+  not: test/AGENTS.md.
 - **"Passed only on its second run".** The workflows run the tests with `--again`: a test file with a failing test
   runs once more by itself, and when that second run passes whole the run does not fail for it, but names it in a
   block that starts "⚠ PASSED ONLY ON ITS SECOND RUN:" (with the tests that failed), in the closing line and on the

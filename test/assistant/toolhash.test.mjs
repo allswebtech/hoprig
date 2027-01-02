@@ -8,7 +8,7 @@ import { handleMessage } from '../../src/assistant/mcp.mjs';
 import { EAGER_TOOLS, MCP_TOOLS_JSON } from '../../src/assistant/tools.mjs';
 
 // Her roles and their tool arrays: Hoprig has one owner, one door, one role.
-const ROLES = { owner: { count: 10, sha256: '5f05b1f853e82bdb749b4f0281bbf3fff2dc2c4dfae8230d7cf1ee2bae194fef' } };
+const ROLES = { owner: { count: 10, sha256: '362fea005fa83f42eb63fecc92dd08710422ca7619e50aad48b472e727ce126e' } };
 
 test('the owner\'s role gets the ten tools of the closed list, the same bytes over three turns, with the pinned hash', async () => {
   const client = { call: async () => ({ text: '', isError: false }) };

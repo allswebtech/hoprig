@@ -80,8 +80,8 @@ test('the allowance ends by itself when the temporary address changes, and does 
     const owner = await k.owner();
     assert.equal((await allow(k)).state, 'on');
     assert.equal((await connect(k, owner)).status, 200);
-    address.url = OTHER; // Desk started again behind a new quick tunnel
-    k.now.t += 2 * MINUTE; // past Desk's one-minute look at its address
+    address.url = OTHER; // Inbox started again behind a new quick tunnel
+    k.now.t += 2 * MINUTE; // past Inbox's one-minute look at its address
     assert.deepEqual(await refused(k, owner), [409, 'needs-custom-link']);
     assert.ok(k.logs.includes('desk: the API on the temporary address ended: the address changed'));
     address.url = FIRST;
@@ -114,7 +114,7 @@ test('with the Custom public link nothing is needed; with no temporary address n
   }
 });
 
-test('a number connected on the Custom link says, while Desk has the temporary address, that Meta stops until the Custom link is back; never for a check only', async () => {
+test('a number connected on the Custom link says, while Inbox has the temporary address, that Meta stops until the Custom link is back; never for a check only', async () => {
   const address = { url: 'https://pc-desk.example.test', kind: 'custom' };
   const k = await kit(tmp, { address });
   try {
@@ -123,7 +123,7 @@ test('a number connected on the Custom link says, while Desk has the temporary a
     assert.equal(r.status, 200, r.text);
     assert.deepEqual([r.json.number.temporary, r.json.number.customGone], [false, false], 'on the Custom link: nothing to say');
     const flags = async () => {
-      k.now.t += 2 * MINUTE; // past Desk's one-minute look at its address
+      k.now.t += 2 * MINUTE; // past Inbox's one-minute look at its address
       const n = (await k.call('GET', '/api/numbers', { cookie: owner })).json.numbers.find((x) => x.id === r.json.number.id);
       return [n.temporary, n.customGone];
     };
@@ -149,7 +149,7 @@ test('a number connected on the Custom link says, while Desk has the temporary a
   }
 });
 
-test('a number connected for a check says so only while Desk has the temporary address; Connect reads the address fresh', async () => {
+test('a number connected for a check says so only while Inbox has the temporary address; Connect reads the address fresh', async () => {
   const address = { url: FIRST, kind: 'temporary' };
   const k = await kit(tmp, { address });
   try {

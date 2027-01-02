@@ -29,6 +29,19 @@ If a skill named hoprig-learned is installed, read it too: it holds what was lea
   wants it there; `hop skills list --project <dir>` shows whether it is there, `hop skills add sixpanel --project
   <dir>` adds it.
 
+## Inbox, Tools and setting things up
+
+The step-by-step guide for a person is `docs/SETUP-INBOX-AND-TOOLS.md` in Hoprig's repository. In short:
+
+- **Inbox** (off until turned on: Settings → Add-ons → Inbox → Turn on, then Open Inbox): WhatsApp by QR or Meta's
+  API, email, Telegram, Instagram, Messenger, Facebook Page, Bluesky, Mastodon, YouTube comments, X, LinkedIn (posts
+  only) and Zernio's hosted inbox, all added in Inbox under Settings, Numbers. Its menu has Posts, Follow-ups,
+  Campaigns, Overview and Rules. The owner does these in Inbox: no session reads it or connects an account, and
+  `hop desk` refuses inside a coding tool.
+- **Tools** (More → Tools): Read aloud, Text to speech, Speech to text, Download and convert media; Add, Open, Remove.
+- **From a chat**: a Hoprig chat and Tia can change settings, each change on one card. A key, sign-in or password is
+  typed by the user on the page the card or button opens.
+
 ## Order of steps
 
 1. **Look first.** These change nothing of the user's: `hop doctor`, `hop pc status`, `hop profiles`,

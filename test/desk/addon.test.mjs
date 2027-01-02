@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hoprig-desk-addon-')));
@@ -34,7 +35,7 @@ const fakeNpm = (calls, { ok = true } = {}) => async (argv, o) => {
   }
   return { ok: true, code: 0, output: '' };
 };
-/** A stand-in of Desk's local socket: answers once `up()` says Desk runs. */
+/** A stand-in of Inbox's local socket: answers once `up()` says Inbox runs. */
 function fakeCall(state) {
   return async (route, body, o) => {
     state.calls.push({ route, body, key: o.key, socket: o.socket });
@@ -53,7 +54,7 @@ const reset = () => {
   fs.rmSync(A.runFile(), { force: true });
 };
 
-test('Desk is one add-on of the list, off and not installed until the owner turns it on', async () => {
+test('Inbox is one add-on of the list, off and not installed until the owner turns it on', async () => {
   reset();
   assert.ok(ADDONS.some((a) => a.id === 'desk'), 'listed beside the gateways and the public link');
   const d = A.makeDesk({ call: fakeCall({ up: false, calls: [] }), link: noLink, asService: () => false });
@@ -101,7 +102,7 @@ test('an install npm did not finish, or that is not the lock, is not installed',
   assert.match(h.error, /is missing/);
 });
 
-test('start without its libraries is refused; with them Desk starts as a child: both folders first, the local key, no provider key', async () => {
+test('start without its libraries is refused; with them Inbox starts as a child: both folders first, the local key, no provider key', async () => {
   reset();
   const state = { up: false, calls: [] };
   const spawned = [];
@@ -125,7 +126,7 @@ test('start without its libraries is refused; with them Desk starts as a child: 
   }
   assert.equal(spawned.length, 1);
   const [{ cmd, args, o, dirs }] = spawned;
-  assert.deepEqual(dirs, [true, true], 'both Desk folders were there before the process started');
+  assert.deepEqual(dirs, [true, true], 'both Inbox folders were there before the process started');
   if (process.platform !== 'win32') for (const x of [P.deskKeyDir(), P.deskDataDir()]) assert.equal(fs.statSync(x).mode & 0o777, 0o700, x);
   assert.equal(cmd, process.execPath);
   assert.equal(args[0], '--permission');
@@ -134,7 +135,7 @@ test('start without its libraries is refused; with them Desk starts as a child: 
   assert.match(o.env.HOPRIG_DESK_DASHBOARD, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   assert.equal(o.env.HOPRIG_DESK_PORT, '7436');
   assert.equal(o.env.HOPRIG_STATE_DIR, process.env.HOPRIG_STATE_DIR);
-  assert.deepEqual(Object.keys(o.env).filter((k) => isSecretVar(k) || /API_KEY|TOKEN/.test(k)), [], 'Desk gets no provider key and no token');
+  assert.deepEqual(Object.keys(o.env).filter((k) => isSecretVar(k) || /API_KEY|TOKEN/.test(k)), [], 'Inbox gets no provider key and no token');
   assert.ok(Object.keys(o.env).every((k) => k.startsWith('HOPRIG_') || /^(PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|SystemRoot|SYSTEMROOT|windir|TEMP|TMP|TMPDIR|LANG|LC_\w+|TZ|XDG_\w+)$/.test(k)), Object.keys(o.env).join(' '));
   assert.ok(fs.existsSync(P.localKeyFile()), 'the local key is made at Turn on');
   assert.equal(state.calls.at(-1).key, fs.readFileSync(P.localKeyFile(), 'utf8').trim());
@@ -163,7 +164,7 @@ test('start without its libraries is refused; with them Desk starts as a child: 
   assert.ok(fs.existsSync(P.localKeyFile()), 'and its keys');
 });
 
-test('on Windows too Desk starts detached: started by `hoprig desk on` (a command that ends) it outlives the command', async () => {
+test('on Windows too Inbox starts detached: started by `hoprig desk on` (a command that ends) it outlives the command', async () => {
   // Windows puts a child that is not detached in a job object of its parent that kills it when the parent ends
   // (libuv uv_spawn): Desk would die the moment `hoprig desk on` or a restore from a terminal returned.
   reset();
@@ -187,7 +188,7 @@ test('on Windows too Desk starts detached: started by `hoprig desk on` (a comman
   assert.deepEqual(killed, [424243], 'Turn off still ends it');
 });
 
-test('a process that is not the one Desk started is never signalled', async () => {
+test('a process that is not the one Inbox started is never signalled', async () => {
   reset();
   fs.mkdirSync(path.dirname(A.runFile()), { recursive: true });
   fs.writeFileSync(A.runFile(), JSON.stringify({ pid: 999999, proc: 'L:x:1' }));
@@ -197,7 +198,7 @@ test('a process that is not the one Desk started is never signalled', async () =
   assert.deepEqual(killed, []);
 });
 
-test('with the dashboard as a service, Desk is hoprig-desk.service: the file shown, its flags, no key; Turn off removes it', { skip: process.platform === 'win32' && 'no user service on Windows' }, async () => {
+test('with the dashboard as a service, Inbox is hoprig-desk.service: the file shown, its flags, no key; Turn off removes it', { skip: process.platform === 'win32' && 'no user service on Windows' }, async () => {
   reset();
   const state = { up: false, calls: [] };
   const svc = [];
@@ -212,12 +213,12 @@ test('with the dashboard as a service, Desk is hoprig-desk.service: the file sho
   assert.equal(r.ok, true, r.error);
   const file = path.join(home, '.config', 'systemd', 'user', 'hoprig-desk.service');
   const text = fs.readFileSync(file, 'utf8');
-  assert.match(text, /^# Written by hoprig \(Settings → Add-ons → Desk\)/i);
-  assert.match(text, /^Description=Desk \(set up by hoprig\)$/im);
+  assert.match(text, /^# Written by hoprig \(Settings → Add-ons → Inbox\)/i);
+  assert.match(text, /^Description=Inbox \(set up by hoprig\)$/im);
   assert.match(text, /^ExecStart="[^"]+" "--permission" /m);
   assert.match(text, /desk[/\\]cli\.mjs" "serve" "--port" "7436"$/m);
   assert.match(text, /^Environment="HOPRIG_DESK_DASHBOARD=http:\/\/127\.0\.0\.1:\d+\/"$/m);
-  assert.match(text, /^ExecCondition=/m, 'a start is skipped while something answers on Desk\'s port');
+  assert.match(text, /^ExecCondition=/m, 'a start is skipped while something answers on Inbox\'s port');
   assert.doesNotMatch(text, /API_KEY|TOKEN=/);
   assert.ok(svc.includes('systemctl --user enable --now hoprig-desk.service'), svc.join('\n'));
   const s = await d.stop();
@@ -226,16 +227,16 @@ test('with the dashboard as a service, Desk is hoprig-desk.service: the file sho
   assert.equal(fs.existsSync(file), false);
 });
 
-test('the service names: a gateway keeps its own, Desk has its plain id', () => {
+test('the service names: a gateway keeps its own, Inbox has its plain id', () => {
   assert.equal(S.unitName('trouteai'), 'hoprig-gateway-trouteai.service');
   assert.equal(S.agentLabel('trouteai'), 'local.hoprig.gateway.trouteai');
   assert.equal(S.unitName('desk', true), 'hoprig-desk.service');
   assert.equal(S.agentLabel('desk', true), 'local.hoprig.desk');
-  const plan = S.removalPlan('desk', 'Desk', { platform: 'darwin', home, uid: 501, own: true });
+  const plan = S.removalPlan('desk', 'Inbox', { platform: 'darwin', home, uid: 501, own: true });
   assert.equal(plan.file, path.join(home, 'Library', 'LaunchAgents', 'local.hoprig.desk.plist'));
 });
 
-test('Desk\'s name on the Custom address: one entry, made at Turn on and taken out at Turn off', async () => {
+test('Inbox\'s name on the Custom address: one entry, made at Turn on and taken out at Turn off', async () => {
   reset();
   const state = { up: true, calls: [] };
   const steps = [];
@@ -268,7 +269,7 @@ test('Desk\'s name on the Custom address: one entry, made at Turn on and taken o
   assert.equal(A.deskName('localhost'), null);
 });
 
-test('with the Temporary link Desk gets the second temporary address; with none it is this computer only', async () => {
+test('with the Temporary link Inbox gets the second temporary address; with none it is this computer only', async () => {
   reset();
   const state = { up: true, calls: [] };
   const asked = [];
@@ -283,13 +284,13 @@ test('with the Temporary link Desk gets the second temporary address; with none 
   assert.deepEqual(A.deskAddress({ fixed: () => ({}), temporary: () => null }), { kind: 'none' });
 });
 
-test('Open Desk: a one-use ticket in the address\'s #fragment; refused while Desk is off', async () => {
+test('Open Inbox: a one-use ticket in the address\'s #fragment; refused while Inbox is off', async () => {
   reset();
   const state = { up: false, calls: [] };
   const d = A.makeDesk({ call: fakeCall(state), link: { ...noLink, fixed: () => ({ mode: 'named', extra: [{ hostname: 'pc-desk.example.com', url: 'https://pc-desk.example.com', addon: 'desk' }] }) } });
-  assert.equal((await d.openUrl()).ok, false, 'no local key: Desk was never turned on');
+  assert.equal((await d.openUrl()).ok, false, 'no local key: Inbox was never turned on');
   makeKey();
-  assert.equal((await d.openUrl()).ok, false, 'Desk does not answer');
+  assert.equal((await d.openUrl()).ok, false, 'Inbox does not answer');
   state.up = true;
   const r = await d.openUrl();
   assert.equal(r.ok, true);
@@ -299,7 +300,7 @@ test('Open Desk: a one-use ticket in the address\'s #fragment; refused while Des
   assert.equal(local.local, true);
 });
 
-test('after a restore, the next start asks Desk to mark every QR number for a new link, once', async () => {
+test('after a restore, the next start asks Inbox to mark every QR number for a new link, once', async () => {
   reset();
   const state = { up: true, calls: [] };
   const d = A.makeDesk({ run: fakeNpm([]), call: fakeCall(state), link: noLink, asService: () => false });
@@ -315,7 +316,7 @@ test('after a restore, the next start asks Desk to mark every QR number for a ne
   assert.ok(!state.calls.some((c) => c.route === 'POST /local/restored'));
 });
 
-test('the dashboard starts: a Desk that is on, installed and not a service starts with it; one that is off does not', async () => {
+test('the dashboard starts: an Inbox that is on, installed and not a service starts with it; one that is off does not', async () => {
   reset();
   const state = { up: false, calls: [] };
   const spawned = [];
@@ -342,7 +343,7 @@ function makeKey() {
   fs.writeFileSync(P.localKeyFile(), `${'k'.repeat(43)}\n`, { mode: 0o600 });
 }
 
-test('a stop waits until Desk has ended (a restore must not replace its store while it writes); past the bound it is killed', async (t) => {
+test('a stop waits until Inbox has ended (a restore must not replace its store while it writes); past the bound it is killed', async (t) => {
   reset();
   fs.mkdirSync(path.dirname(A.runFile()), { recursive: true });
   // A real process that takes 600 ms to end after its signal, as Desk closes its stores.
@@ -449,7 +450,7 @@ test('winWaitExit: one PowerShell call that waits on the process; no answer is n
   assert.throws(() => A.winWaitScript(4321, -1));
 });
 
-test('pause (a restore): Desk stops without the owner\'s setting, its service file or its name changed, and start brings it back', async () => {
+test('pause (a restore): Inbox stops without the owner\'s setting, its service file or its name changed, and start brings it back', async () => {
   reset();
   const state = { up: false, calls: [] };
   const spawned = [];
@@ -475,7 +476,7 @@ test('pause (a restore): Desk stops without the owner\'s setting, its service fi
   assert.equal(spawned.length, 3);
 });
 
-test('pause of Desk as a service stops the unit and leaves its file and its enable', { skip: process.platform === 'win32' && 'no user service on Windows' }, async () => {
+test('pause of Inbox as a service stops the unit and leaves its file and its enable', { skip: process.platform === 'win32' && 'no user service on Windows' }, async () => {
   reset();
   const state = { up: false, calls: [] };
   const svc = [];
@@ -500,9 +501,44 @@ test('pause of Desk as a service stops the unit and leaves its file and its enab
   assert.equal(state.up, true);
 });
 
-test('Desk is told the computer name the dashboard shows (HOPRIG_HOSTNAME), as a child and as a service', () => {
+test('Inbox is told the computer name the dashboard shows (HOPRIG_HOSTNAME), as a child and as a service', () => {
   const base = { HOPRIG_HOSTNAME: 'shop-workstation', HOPRIG_STATE_DIR: '/x' };
   assert.equal(A.deskEnv(base, { dashboard: 7433, port: 7436 }).HOPRIG_HOSTNAME, 'shop-workstation');
   assert.equal(A.deskEnv(base, { dashboard: 7433, port: 7436, full: false }).HOPRIG_HOSTNAME, 'shop-workstation');
   assert.equal('HOPRIG_HOSTNAME' in A.deskEnv({ LANG: 'C.UTF-8' }, { dashboard: 7433, port: 7436 }), false, 'none set: none passed');
+});
+
+test('turned on from inside an App chat\'s scope, Inbox gets a scope of its own, so it does not end with the chat', { skip: process.platform !== 'linux' }, async () => {
+  reset();
+  const { probeScopes, resetScopes } = await import('../../src/server/service/scopes.mjs');
+  const { CHILD_SCORE_VAR } = await import('../../src/server/service/oomscore.mjs');
+  const chat = '11111111-2222-3333-4444-555555555555';
+  const cgroup = `0::/user.slice/user-1000.slice/user@1000.service/hoprig.slice/hoprig-chats.slice/hoprig-chat-${chat}-a1.scope\n`;
+  resetScopes();
+  await probeScopes({
+    fromChat: true, platform: 'linux', env: { [CHILD_SCORE_VAR]: '200' }, total: 8 * 1024 ** 3, readFile: () => cgroup, exists: () => true,
+    find: (c) => `/stand-in/${c}`, log: () => {},
+    run: async (_bin, args) => ({ ok: true, stdout: `$HOPRIG_PROBE\n/${args.find((a) => a.startsWith('--unit=')).slice(7)}.scope\n` }),
+  });
+  const state = { up: false, calls: [] };
+  const spawned = [];
+  const spawn = (cmd, args) => {
+    spawned.push({ cmd, args });
+    state.up = true;
+    const mark = new PassThrough(); // the gate's word that it is there
+    queueMicrotask(() => mark.write('here\n'));
+    return { pid: 424243, unref() {}, on() {}, kill() {}, stdio: [null, null, null, mark, new PassThrough()] };
+  };
+  try {
+    const d = A.makeDesk({ run: fakeNpm([]), call: fakeCall(state), spawn, link: noLink, asService: () => false, startWaitMs: 2000, workToken: () => 'w' });
+    await d.install();
+    const r = await d.start();
+    assert.equal(r.ok, true, r.error);
+    assert.equal(spawned.length, 1);
+    assert.equal(spawned[0].cmd, '/stand-in/systemd-run');
+    assert.ok(spawned[0].args.some((a) => /^--unit=hoprig-gateway-desk-/.test(a)), spawned[0].args.join(' '));
+    assert.ok(spawned[0].args.includes(process.execPath) && spawned[0].args.includes('serve'), 'Inbox itself runs inside it');
+  } finally {
+    resetScopes();
+  }
 });

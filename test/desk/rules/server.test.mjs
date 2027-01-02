@@ -240,6 +240,6 @@ test('the guard passes the author on: a rule row reaches the transport as the ru
   const r = await k.call('POST', `/api/chats/${chat}/send`, { cookie: k.owner, body: { key: 'p1', text: 'Thank you' } });
   assert.equal(r.status, 200, J(r.json));
   await k.settle();
-  assert.deepEqual(api.t.sent.map((s) => s.author), ['rule', 'person'], 'with the guard on, as Desk runs');
+  assert.deepEqual(api.t.sent.map((s) => s.author), ['rule', 'person'], 'with the guard on, as Inbox runs');
   await k.close();
 });

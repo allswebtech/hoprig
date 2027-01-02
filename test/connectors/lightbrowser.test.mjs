@@ -68,7 +68,7 @@ test('the finder decides: a shell with its sandbox gets the arguments; full Chro
 });
 
 test('where Playwright MCP finds its own Google Chrome, the connector starts it exactly as before, with a shell kept', () => {
-  // Measured with Playwright MCP 0.0.86: the shell downloads a PDF that full Chrome opens, gives a popup opened with a
+  // Measured with Playwright MCP 0.0.86 (window and first frame the same on 0.0.88): the shell downloads a PDF that full Chrome opens, gives a popup opened with a
   // size another window and screen, and logs no console error of the first page; so the shell only where that Chrome is not.
   assert.equal(PLAYWRIGHT_CHROME, '/opt/google/chrome/chrome', 'Playwright\'s own place for the chrome channel on Linux');
   const seen = [];

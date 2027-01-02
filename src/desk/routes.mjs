@@ -18,16 +18,17 @@
 // A part that is missing answers 503 `not-ready`.
 import fs from 'node:fs';
 import path from 'node:path';
-import { apiKeyFile, linkDir, mediaDir, uploadsDir } from './paths.mjs';
+import { mediaDir, uploadsDir } from './paths.mjs';
+import { channelList, channelOf } from './channels/registry.mjs';
 import { newId, SYSTEM } from './store.mjs';
-import { kindOfType, queueOut, textHash } from './outbox.mjs';
+import { kindOfType, queueOut, textHash, UNDO_MS } from './outbox.mjs';
 import { clearCookie, setCookie } from './signin.mjs';
 import { readJson } from './localapi.mjs';
 import { checkShape } from './shape.mjs';
 import { chatLink, tellPerson } from './tell.mjs';
 import { AssignError, assignChat } from './assign.mjs';
 
-export const WINDOW_MS = 24 * 3_600_000;
+export const WINDOW_MS = 24 * 3_600_000; // both WhatsApp ways; every channel's is its capability `window`
 /** A direct chat waits for a person when its newest live message (not history) came from the contact. SQL over `chat`. */
 export const LAST_DIRECTION = '(SELECT m.direction FROM message m WHERE m.chat_id = chat.id AND m.history = 0 ORDER BY m.at DESC, m.rowid DESC LIMIT 1)';
 export const HOLD_MS = 12 * 3_600_000;
@@ -42,25 +43,26 @@ export class DeskError extends Error {
     this.code = code;
   }
 }
-const no = (status, code) => {
+export const no = (status, code) => {
   throw new DeskError(status, code);
 };
-const notFound = () => no(404, 'not-found');
+export const notFound = () => no(404, 'not-found');
 const notReady = () => no(503, 'not-ready');
 /** The handler wrote its own answer (bytes, a page, text, the WebSocket). */
 export const RAW = Symbol('raw');
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 /** A customer's text as one short line of a record (no control character, at most `n` characters). */
-const line = (t, n = 300) => (t == null ? null : String(t).replace(CONTROL, ' ').slice(0, n));
+export const line = (t, n = 300) => (t == null ? null : String(t).replace(CONTROL, ' ').slice(0, n));
 const bool = (v) => v === 1 || v === true;
 const live = (holder, until, at) => (holder && until && until > at ? holder : null);
 const likeText = (q) => `%${String(q).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
 /** The line above the composer: the API's 24-hour window, or the QR number's replies-only rule; both from the contact's last message. */
 export function windowOf(kind, lastIn, at) {
-  const open = !!lastIn && at - lastIn < WINDOW_MS;
-  return { kind, open, closesAt: lastIn ? lastIn + WINDOW_MS : null };
+  const ms = channelOf(kind)?.capabilities.window ?? WINDOW_MS;
+  const open = !!lastIn && at - lastIn < ms;
+  return { kind, open, closesAt: lastIn ? lastIn + ms : null };
 }
 
 /** The types a page may show inline, each checked by its first bytes; anything else is a download. SVG never inline (it can carry script). */
@@ -132,13 +134,13 @@ function numberRecord(view, n, desk) {
   return { id: n.id, kind: n.kind, label: n.label, phone: n.phone, seenBy: n.seen_by, routeTo: n.route_to, state: n.state, stateAt: n.state_at, tokenEnds, sentThisMonth: sent, temporary, customGone };
 }
 const numbersOf = (view, desk) => view.all('SELECT * FROM number WHERE id IN (SELECT id FROM seen) AND removed_at IS NULL ORDER BY created_at').map((n) => numberRecord(view, n, desk));
-function numberSeen(view, id, { kind = null } = {}) {
+export function numberSeen(view, id, { kind = null } = {}) {
   const n = view.get('SELECT * FROM number WHERE id = ? AND id IN (SELECT id FROM seen) AND removed_at IS NULL', id);
   if (!n || (kind && n.kind !== kind)) notFound();
   return n;
 }
 
-function chatSeen(view, id) {
+export function chatSeen(view, id) {
   const c = view.get(
     `SELECT chat.*, number.kind AS number_kind, number.label AS number_label FROM chat JOIN number ON number.id = chat.number_id
      WHERE chat.id = ? AND chat.number_id IN (SELECT id FROM seen)`,
@@ -146,7 +148,7 @@ function chatSeen(view, id) {
   );
   return c || notFound();
 }
-function contactSeen(view, id) {
+export function contactSeen(view, id) {
   const c = view.get('SELECT * FROM contact WHERE id = ? AND id IN (SELECT contact_id FROM chat WHERE number_id IN (SELECT id FROM seen))', id);
   return c || notFound();
 }
@@ -191,7 +193,7 @@ function messageRecords(view, rows, desk) {
     return {
       id: m.id, chat: m.chat_id, direction: m.direction, author: m.author, authorName: m.author === 'person' ? names.get(m.author_id) ?? null : null,
       sender: m.chat_kind === 'group' && m.direction === 'in' ? line(m.sender_name || m.sender_phone, 200) : null,
-      kind: m.kind, body: m.body, media: mediaRecord(m.id, m.media), replyTo, status: m.status, history: bool(m.history), at: m.at, number: m.number_id,
+      kind: m.kind, body: m.body, subject: line(m.subject, 1000), media: mediaRecord(m.id, m.media), replyTo, status: m.status, history: bool(m.history), at: m.at, number: m.number_id,
     };
   });
 }
@@ -205,14 +207,14 @@ function pendingRecords(view, chatIds, desk) {
   ).map((o) => {
     const media = o.media ? JSON.parse(o.media) : null;
     return {
-      id: o.id, chat: o.chat_id, direction: 'out', author: o.author, authorName: o.author === 'person' ? names.get(o.author_id) ?? null : null, sender: null,
-      kind: media ? kindOfType(media.type) : 'text', body: o.template ? null : o.body, media: null, replyTo: null, status: o.state === 'failed' ? 'failed' : 'queued', history: false, at: o.created_at, number: o.number_id,
+      id: o.id, chat: o.chat_id, direction: 'out', author: o.author === 'person' || o.author === 'rule' ? o.author : 'system', authorName: o.author === 'person' ? names.get(o.author_id) ?? null : null, sender: null,
+      kind: media ? kindOfType(media.type) : 'text', body: o.template ? null : o.body, media: null, replyTo: null, status: o.state !== 'failed' ? 'queued' : o.error === 'unsure' ? 'unsure' : 'failed', history: false, at: o.created_at, number: o.number_id,
     };
   });
 }
 
 /** The chats of one timeline: every direct chat of the contact the viewer sees, or the group alone. */
-const timelineChats = (view, c) => (c.kind === 'group' ? [c.id] : view.all('SELECT id FROM chat WHERE contact_id = ? AND number_id IN (SELECT id FROM seen) ORDER BY last_at DESC', c.contact_id).map((r) => r.id));
+const timelineChats = (view, c) => (c.kind !== 'direct' ? [c.id] : view.all("SELECT id FROM chat WHERE kind = 'direct' AND contact_id = ? AND number_id IN (SELECT id FROM seen) ORDER BY last_at DESC", c.contact_id).map((r) => r.id));
 
 function messagesOf(view, chatIds, desk, before = null) {
   const rows = view.all(
@@ -243,16 +245,16 @@ function chatRecord(view, c, desk) {
   );
   const earlier = view.get('SELECT max(message.at) AS at FROM message JOIN chat ON chat.id = message.chat_id WHERE chat.id IN (SELECT value FROM json_each(?)) AND message.history = 1 AND chat.number_id IN (SELECT id FROM seen)', JSON.stringify(chats));
   return {
-    id: c.id, kind: c.kind, title: line(c.kind === 'group' ? c.title : contact?.name || titlePhone(view, c.contact_id), 300) || '', contact: c.contact_id, number: c.number_id, numbers,
+    id: c.id, kind: c.kind, title: line(c.kind !== 'direct' ? c.title || contact?.name : contact?.name || titlePhone(view, c.contact_id), 300) || '', contact: c.contact_id, number: c.number_id, numbers,
     holder: contact ? live(contact.holder, contact.hold_until, at) : null, holdUntil: contact && live(contact.holder, contact.hold_until, at) ? contact.hold_until : null,
-    assignee: contact?.assignee ?? null, window: c.kind === 'direct' ? windowOf(c.number_kind, c.last_in, at) : null, card: cardRecord(card), earlierFrom: earlier?.at ?? null,
+    url: c.url ?? null, assignee: contact?.assignee ?? null, window: c.kind === 'direct' && channelOf(c.number_kind)?.capabilities.window ? windowOf(c.number_kind, c.last_in, at) : null, card: cardRecord(card), earlierFrom: earlier?.at ?? null,
   };
 }
 const titlePhone = (view, contactId) => (contactId ? view.get('SELECT phone FROM identity WHERE contact_id = ? AND phone IS NOT NULL AND number_id IN (SELECT id FROM seen) LIMIT 1', contactId)?.phone ?? null : null);
 
 // ---- who may be told, and the audit's actor ----
 
-const actorOf = (viewer) => (viewer.role === 'owner' ? 'owner' : `person:${viewer.id}`);
+export const actorOf = (viewer) => (viewer.role === 'owner' ? 'owner' : `person:${viewer.id}`);
 export function livePerson(desk, id) {
   return desk.store.view(SYSTEM).get("SELECT id, name, role, available, tell FROM person WHERE id = ? AND removed_at IS NULL AND (role = 'owner' OR role = 'member')", id) || null;
 }
@@ -266,30 +268,30 @@ async function base(desk, req) {
 
 // ---- the send checks: the person sees the number (the view), the window, the outbox ----
 
-function sendTarget(view, c, number) {
+export function sendTarget(view, c, number) {
   if (!number || number === c.number_id) return c;
   if (c.kind !== 'direct') notFound();
   const other = view.get(
     `SELECT chat.*, number.kind AS number_kind, number.label AS number_label FROM chat JOIN number ON number.id = chat.number_id
-     WHERE chat.contact_id = ? AND chat.number_id = ? AND chat.number_id IN (SELECT id FROM seen)`,
+     WHERE chat.kind = 'direct' AND chat.contact_id = ? AND chat.number_id = ? AND chat.number_id IN (SELECT id FROM seen)`,
     c.contact_id, number,
   );
   return other || notFound();
 }
-function checkWindow(c, at) {
-  if (c.kind !== 'direct') return;
+export function checkWindow(c, at) {
+  if (c.kind !== 'direct' || channelOf(c.number_kind)?.capabilities.window === null) return;
   if (!windowOf(c.number_kind, c.last_in, at).open) no(409, c.number_kind === 'qr' ? 'replies-only' : 'window-closed');
 }
 /** A person's reply takes the chat for 12 h: the rules and Tia's picks stop in it. */
-function hold(ctx, c) {
+export function hold(ctx, c) {
   if (c.kind !== 'direct') return;
   const until = ctx.desk.now() + HOLD_MS;
   ctx.view.run('UPDATE contact SET holder = ?, hold_until = ? WHERE id = ? AND id IN (SELECT contact_id FROM chat WHERE number_id IN (SELECT id FROM seen))', ctx.viewer.id, until, c.contact_id);
   ctx.desk.store.audit({ kind: 'hold', actor: actorOf(ctx.viewer), number: c.number_id, chat: c.id, contact: c.contact_id, detail: { until } });
 }
 /** The key a person gave, made his own: two people cannot reach each other's rows by a key. */
-const ownKey = (viewer, key) => `p:${viewer.id}:${key}`;
-const queued = (ctx, c, id) => {
+export const ownKey = (viewer, key) => `p:${viewer.id}:${key}`;
+export const queued = (ctx, c, id) => {
   ctx.desk.outbox.kick();
   ctx.desk.changed({ kind: 'chat', id: c.id }, c.number_id);
   return { outbox: id };
@@ -318,6 +320,10 @@ export const HANDLERS = Object.freeze({
   page: page('index.html', 'text/html; charset=utf-8'),
   'page-script': page('desk.js', 'text/javascript; charset=utf-8'),
   'page-style': page('desk.css', 'text/css; charset=utf-8'),
+  'page-module': (ctx) => {
+    if (!/^[a-z][a-z0-9-]{0,30}\.js$/.test(ctx.params.file)) notFound();
+    return page(path.join('m', ctx.params.file), 'text/javascript; charset=utf-8')(ctx);
+  },
 
   async signin(ctx) {
     const { desk, req, res, body } = ctx;
@@ -346,7 +352,10 @@ export const HANDLERS = Object.freeze({
     ctx.res.setHeader('set-cookie', clearCookie());
     return { ok: true };
   },
-  me: async (ctx) => ({ me: meRecord(ctx.me), numbers: numbersOf(ctx.view, ctx.desk) }),
+  me: async (ctx) => ({
+    me: meRecord(ctx.me), numbers: numbersOf(ctx.view, ctx.desk), channels: channelList(),
+    pages: ctx.desk.pages.filter((p) => p.who !== 'owner' || ctx.me.role === 'owner'),
+  }),
   async available(ctx) {
     // The one write of the people a member makes: his own Available mark, by Desk itself (the member's view never writes `person`).
     ctx.desk.store.view(SYSTEM).run('UPDATE person SET available = ? WHERE id = ? AND removed_at IS NULL', ctx.body.available ? 1 : 0, ctx.me.id);
@@ -375,18 +384,21 @@ export const HANDLERS = Object.freeze({
       all: 'chat.hidden = 0 AND (? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL)',
       groups: "chat.kind = 'group' AND (? IS NOT NULL OR ? IS NOT NULL OR ? IS NOT NULL)",
     }[show];
+    // The features' own views and filters (features/registry.mjs `inbox`), each one more AND.
+    const more = desk.features.map((f) => f.inbox?.({ show, view: query.view ?? null, viewer, at })).filter(Boolean);
     const q = query.q ? likeText(query.q) : null;
     const rows = view.all(
       `SELECT chat.id, chat.kind, chat.contact_id, chat.title, chat.last_at, chat.last_in, chat.unread, chat.hidden, chat.number_id, number.label AS number_label,
-         contact.name AS contact_name, contact.assignee, contact.holder, contact.hold_until, contact.opted_out,
+         number.kind AS channel, contact.name AS contact_name, contact.assignee, contact.holder, contact.hold_until, contact.opted_out,
          (SELECT m.body FROM message m WHERE m.chat_id = chat.id ORDER BY m.at DESC, m.rowid DESC LIMIT 1) AS last_line, ${LAST_DIRECTION} AS last_direction,
          (SELECT i.phone FROM identity i WHERE i.contact_id = chat.contact_id AND i.phone IS NOT NULL AND i.number_id IN (SELECT id FROM seen) LIMIT 1) AS phone
        FROM chat JOIN number ON number.id = chat.number_id LEFT JOIN contact ON contact.id = chat.contact_id
        WHERE chat.number_id IN (SELECT id FROM seen) AND chat.last_at IS NOT NULL AND (? IS NULL OR chat.last_at < ?) AND ${where}
+         ${more.map((m) => `AND (${m.sql})`).join(' ')}
          AND (? IS NULL OR coalesce(contact.name, '') LIKE ? ESCAPE '\\' OR coalesce(chat.title, '') LIKE ? ESCAPE '\\'
               OR EXISTS (SELECT 1 FROM identity i WHERE i.contact_id = chat.contact_id AND i.number_id IN (SELECT id FROM seen) AND (coalesce(i.phone, '') LIKE ? ESCAPE '\\' OR coalesce(i.name, '') LIKE ? ESCAPE '\\')))
        ORDER BY chat.last_at DESC LIMIT ?`,
-      query.before ?? null, query.before ?? null, viewer.id, viewer.id, at, q, q, q, q, q, PAGE * 4 + 1,
+      query.before ?? null, query.before ?? null, viewer.id, viewer.id, at, ...more.flatMap((m) => m.params ?? []), q, q, q, q, q, PAGE * 4 + 1,
     );
     // One row per contact (all his direct chats on every number), or per group.
     const out = [];
@@ -397,25 +409,34 @@ export const HANDLERS = Object.freeze({
         continue;
       }
       const row = {
-        chat: r.id, kind: r.kind, contact: r.contact_id, name: line(r.kind === 'group' ? r.title : r.contact_name || r.phone, 300) || '', lastLine: line(r.last_line), lastAt: r.last_at,
+        chat: r.id, channel: r.channel, kind: r.kind, contact: r.contact_id, name: line(r.kind === 'direct' ? r.contact_name || r.phone : r.title || r.contact_name, 300) || '', lastLine: line(r.last_line), lastAt: r.last_at,
         unread: r.unread, number: r.number_id, numberLabel: r.number_label, holder: live(r.holder, r.hold_until, at), assignee: r.assignee ?? null,
         waiting: r.kind === 'direct' && r.last_direction === 'in' && !bool(r.opted_out) && !bool(r.hidden), hidden: bool(r.hidden),
       };
       if (r.kind === 'direct') byContact.set(r.contact_id, row);
       out.push(row);
     }
-    return { rows: out.slice(0, PAGE), more: out.length > PAGE || rows.length > PAGE * 4 };
+    const shown = out.slice(0, PAGE);
+    for (const f of desk.features) await f.decorateInbox?.(shown, ctx);
+    return { rows: shown, more: out.length > PAGE || rows.length > PAGE * 4 };
   },
   async search(ctx) {
     const hits = ctx.view.search(ctx.query.q, { limit: PAGE });
-    return { hits: hits.map((h) => ({ chat: h.chat_id, message: h.id, at: h.at, line: line(h.body) || '' })) };
+    const names = new Map(ctx.view.all(
+      `SELECT chat.id, coalesce(CASE WHEN chat.kind = 'direct' THEN contact.name ELSE chat.title END, contact.name) AS name FROM chat LEFT JOIN contact ON contact.id = chat.contact_id
+       WHERE chat.id IN (SELECT value FROM json_each(?)) AND chat.number_id IN (SELECT id FROM seen)`,
+      JSON.stringify(hits.map((h) => h.chat_id)),
+    ).map((r) => [r.id, r.name]));
+    return { hits: hits.map((h) => ({ chat: h.chat_id, name: line(names.get(h.chat_id)), message: h.id, at: h.at, line: line(h.body) || '' })) };
   },
   async chat(ctx) {
     const c = chatSeen(ctx.view, ctx.params.chat);
     const chats = timelineChats(ctx.view, c);
     const { messages, more } = messagesOf(ctx.view, chats, ctx.desk);
     const contact = c.contact_id ? contactRecord(ctx.view, contactSeen(ctx.view, c.contact_id), ctx.desk) : null;
-    return { chat: chatRecord(ctx.view, c, ctx.desk), contact, messages: [...messages, ...pendingRecords(ctx.view, chats, ctx.desk)], more };
+    const shown = chatRecord(ctx.view, c, ctx.desk);
+    for (const f of ctx.desk.features) await f.decorateChat?.(shown, ctx);
+    return { chat: shown, contact, messages: [...messages, ...pendingRecords(ctx.view, chats, ctx.desk)], more };
   },
   async 'chat-earlier'(ctx) {
     const c = chatSeen(ctx.view, ctx.params.chat);
@@ -558,8 +579,8 @@ export const HANDLERS = Object.freeze({
   async 'template-send'(ctx) {
     const { view, body, desk, viewer } = ctx;
     const c = chatSeen(view, ctx.params.chat);
-    if (c.kind !== 'direct' || c.number_kind !== 'api') notFound();
-    if (windowOf('api', c.last_in, desk.now()).open) no(409, 'window-open');
+    if (c.kind !== 'direct' || !channelOf(c.number_kind)?.capabilities.templates) notFound();
+    if (windowOf(c.number_kind, c.last_in, desk.now()).open) no(409, 'window-open');
     const t = desk.transports.get(c.number_id);
     if (!t || typeof t.templates !== 'function') no(409, 'not-linked');
     const list = await t.templates();
@@ -585,10 +606,11 @@ export const HANDLERS = Object.freeze({
     const text = body.text ?? k.body;
     if (!text || !text.trim()) no(400, 'nothing-to-send');
     checkWindow(c, desk.now());
+    const at = desk.now();
     const id = desk.store.tx(() => {
-      const took = view.run("UPDATE card SET state = 'sent', used_at = ?, used_by = ? WHERE id = ? AND state = 'pending' AND chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen))", desk.now(), viewer.id, k.id);
+      const took = view.run("UPDATE card SET state = 'sent', used_at = ?, used_by = ? WHERE id = ? AND state = 'pending' AND chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen))", at, viewer.id, k.id);
       if (Number(took.changes) !== 1) no(409, 'card-used');
-      const out = queueOut(view, { key: ownKey(viewer, body.key), chat: c.id, number: c.number_id, author: 'person', authorId: viewer.id, body: text, at: desk.now() });
+      const out = queueOut(view, { key: ownKey(viewer, body.key), chat: c.id, number: c.number_id, author: 'person', authorId: viewer.id, body: text, at, sendAt: body.hold ? at + UNDO_MS : at });
       // A pick sent unchanged counts toward "Send by itself"; an edited one starts the count again.
       if (k.kind === 'pick' && k.rule_id) {
         const same = textHash(text) === textHash(k.body);
@@ -708,6 +730,7 @@ export const HANDLERS = Object.freeze({
       for (const m of msgs) fs.rmSync(mediaFile(m), { force: true });
     });
     dropUploads(chats);
+    desk.store.dropOldCopies();
     desk.changed({ kind: 'inbox', id: c.id }, number);
     return { ok: true };
   },
@@ -941,8 +964,10 @@ export async function linkQr(desk, { label, phone = null, actor, number = null }
 
 /** Log a number out on WhatsApp (QR), stop it and delete its keys; its chats stay as history. `n`: its row. */
 export async function unlinkNumber(desk, n, { actor }) {
+  // A feature takes back what only this account's key can (a post the vendor holds); a refusal keeps the account.
+  for (const f of desk.features) await f.unlink?.(desk, n);
   const t = desk.transports.get(n.id);
-  if (t && n.kind === 'qr' && typeof t.logout === 'function') {
+  if (t && typeof t.logout === 'function') {
     try {
       await t.logout();
     } catch {
@@ -950,9 +975,8 @@ export async function unlinkNumber(desk, n, { actor }) {
     }
   }
   await desk.detach(n.id);
-  // The link's keys go (a QR link's folder, an API number's token file); the chats stay as history.
-  if (n.kind === 'qr') fs.rmSync(linkDir(n.id), { recursive: true, force: true });
-  else fs.rmSync(apiKeyFile(n.id), { force: true });
+  // The account's keys go (a QR link's folder, an API number's token file, an account's folder); the chats stay as history.
+  channelOf(n.kind)?.forget(n.id);
   desk.store.view(SYSTEM).run("UPDATE number SET state = 'ended', state_at = ?, removed_at = ? WHERE id = ? AND id IN (SELECT id FROM seen)", desk.now(), desk.now(), n.id);
   desk.store.audit({ kind: 'unlink', actor, number: n.id });
   desk.changed({ kind: 'number', id: n.id }, null);
@@ -978,7 +1002,13 @@ function exportMessages(view, chatId) {
 }
 function exportContact(view, c, desk) {
   const chats = view.all('SELECT id, number_id FROM chat WHERE contact_id = ? AND number_id IN (SELECT id FROM seen)', c.id);
-  return { ...contactRecord(view, c, desk), createdAt: c.created_at, chats: chats.map((h) => ({ id: h.id, number: h.number_id, messages: exportMessages(view, h.id) })) };
+  // With what is kept of him beside the messages: his consent with its proof, and Tia's summary, translations and the
+  // words of his voice notes.
+  const consent = view.all('SELECT channel, proof, given_at, ended_at FROM consent WHERE contact_id = ? AND contact_id IN (SELECT contact_id FROM chat WHERE number_id IN (SELECT id FROM seen))', c.id)
+    .map((x) => ({ channel: x.channel, proof: x.proof, givenAt: x.given_at, endedAt: x.ended_at }));
+  const kept = (chatId) => view.all('SELECT kind, body, at FROM chat_assist WHERE chat_id = ? AND chat_id IN (SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen))', chatId)
+    .map((x) => ({ kind: x.kind, body: x.body, at: x.at }));
+  return { ...contactRecord(view, c, desk), createdAt: c.created_at, consent, chats: chats.map((h) => ({ id: h.id, number: h.number_id, messages: exportMessages(view, h.id), kept: kept(h.id) })) };
 }
 function sendJsonFile(ctx, name, value) {
   const text = Buffer.from(JSON.stringify(value, null, 1));

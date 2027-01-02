@@ -61,6 +61,7 @@ import { DEFAULT_UPLOADS_DIR, DEFAULT_UPLOAD_MAX_MB, saveUpload, uploadsDirName 
 import { fromHerDoor } from '../server/herdoor.mjs';
 import * as v from '../server/validate.mjs';
 import { Chat } from './chat.mjs';
+import { collectGarbage } from './timeline.mjs';
 import { makeWorktree } from './worktree.mjs';
 import { engineOf } from './engines/index.mjs';
 import { askNote, previewText } from './events.mjs';
@@ -82,11 +83,13 @@ import { ALL, ALL_ROOT_LINE, BYPASS, allAllowed, bypassAllowed, gateModes, owner
 import { allError, allRefusal } from '../allguard.mjs';
 import { assertHerToolBound } from '../codetools/start.mjs';
 import { chatTool, chatToolList, choicesOf, conversationIdOk, modeFor, modelOk, modelRefusal, providerOk, serves, toolOffWords } from './tools.mjs';
-import { replaceFile } from '../replacefile.mjs';
+import { replaceFile, writeTmp } from '../replacefile.mjs';
 import { keepChat } from '../work/use.mjs';
 import { instructionFile } from './instructions.mjs'; // the Instructions row of the page's panel
 
 const OPEN_MAX = 50;
+const COOL_MS = 10 * 60_000; // a session's events nobody read this long are packed (chat.mjs coolIfIdle)
+const COOL_EVERY_MS = 60_000;
 const WAIT_MAX_S = 25; // below the relay's 30 s idle limit, so a chat of another computer can wait too
 const ID = '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})';
 const AUTO = { name: 'auto', label: 'Auto', kind: 'auto' };
@@ -143,6 +146,13 @@ export function chatFeature(ctx, o = {}) {
   let closing = false; // the dashboard stops: what each chat was doing stays as it was last written (restart.mjs)
   let stopPurge = () => {};
   let unTick = () => {};
+  let coolTimer = null;
+  function coolIdle() {
+    let n = 0;
+    for (const c of chats.values()) if (!c.closed && c.coolIfIdle(o.coolMs ?? COOL_MS)) n++;
+    if (n) collectGarbage();
+    return n;
+  }
 
   // Tia's one ledger of paid use (src/assistant/spend.mjs, the file in this state folder); `o.spend`: tests only.
   const spendLedger = () => o.spend || keptLedger();
@@ -393,7 +403,7 @@ export function chatFeature(ctx, o = {}) {
     const out = [...chats.values()].map((c) => c.record());
     fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
     const tmp = `${file()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(out) + '\n', { mode: 0o600 });
+    writeTmp(tmp, JSON.stringify(out) + '\n', { mode: 0o600 });
     replaceFile(tmp, file());
   }
   function chatOr404(id) {
@@ -411,9 +421,10 @@ export function chatFeature(ctx, o = {}) {
   const autoOn = () => getAutoSwitch().enabled === true;
   // A chat runs on a provider that serves its coding tool (tools.mjs): one that does not says why, as a 400.
   const profileOk = (name, tool) => providerOk(name, tool);
-  function profileView(name) {
+  // `list`: the providers as read once for many names (cards), else read now.
+  function profileView(name, list = null) {
     if (name === AUTO.name) return AUTO;
-    const p = listProfiles().find((x) => x.name === name);
+    const p = (list || listProfiles()).find((x) => x.name === name);
     // ownFolder (publicProfile): the page's Sign in again signs in only the default folder, so it is not offered then.
     return p ? publicProfile(p) : { name, label: name, kind: 'unknown' };
   }
@@ -501,13 +512,13 @@ export function chatFeature(ctx, o = {}) {
   };
 
   // ---------- views ----------
-  function card(c) {
+  function card(c, providers = null) {
     const status = c.status();
     const ask = status === 'attention' ? [...c.pending.values()][0] : null;
     const note = ask ? askNote(ask, c.cwd, c.engine.id === 'claude' ? 'Claude' : c.engine.label) : '';
     return {
       name: cardName(c.id), kind: 'chat', chatId: c.id, display: c.currentTitle() || 'New session', title: c.title,
-      cwd: c.cwd, short: tilde(c.cwd), profile: profileView(c.profile), status, statusAt: c.statusAt, activity: c.statusAt,
+      cwd: c.cwd, short: tilde(c.cwd), profile: profileView(c.profile, providers), status, statusAt: c.statusAt, activity: c.statusAt,
       byTia: c.byTia, // Tia started this chat: her rules let her answer its OKs (src/assistant/core.mjs facts)
       created: c.openedAt, attached: false, panes: 0, sessionId: c.conversationId, canSwitch: false,
       endedInError: c.lastEnd === 'error', // the list says the same as the line under the chips: an error end is no Finished
@@ -812,7 +823,8 @@ export function chatFeature(ctx, o = {}) {
   const routes = [
     ['GET', /^\/api\/chats$/, async () => {
       load();
-      return { chats: [...chats.values()].map(card) };
+      const providers = listProfiles();
+      return { chats: [...chats.values()].map((c) => card(c, providers)) };
     }],
     // The words of the conversations, read on demand from the open chats (search.mjs: no index, bounded).
     ['GET', /^\/api\/chats\/search$/, async (req, m, q) => {
@@ -1083,6 +1095,10 @@ export function chatFeature(ctx, o = {}) {
       // it may still run a turn then. Such a hold counts for the day (the safe side) until that chat starts again
       // (partBudget settles it then) or its next process ends.
       load();
+      // Once every session has been read at the start, and then now and then: what nobody reads is packed.
+      Promise.allSettled([...chats.values()].map((c) => c.loading)).then(() => !closing && coolIdle());
+      coolTimer = setInterval(coolIdle, o.coolEveryMs ?? COOL_EVERY_MS);
+      coolTimer.unref?.();
       unTick = ctx.onTick ? ctx.onTick(() => backLook()) : () => {}; // every look of the watcher: a free provider, a sign-in or the end of background work moves a chat on
       stopPurge = deletes.start(); // the trash: what a stopped dashboard left half done, then what is 30 days old
     },
@@ -1174,7 +1190,8 @@ export function chatFeature(ctx, o = {}) {
     /** The open chats as session cards (server.mjs adds them to the sessions: Home, notifications). */
     cards() {
       load();
-      return [...chats.values()].map(card);
+      const providers = listProfiles(); // every provider's file, once for all the cards
+      return [...chats.values()].map((c) => card(c, providers));
     },
     /** The running chats' own processes, { name (the card's), pid }: the memory watch gives a program to its chat by them. */
     processes() {
@@ -1196,6 +1213,7 @@ export function chatFeature(ctx, o = {}) {
     },
     async close() {
       closing = true;
+      clearInterval(coolTimer);
       if (reader) reader.close(); // a read in flight ends with the dashboard
       unTick();
       stopPurge();

@@ -20,6 +20,12 @@ export function frameSources(host) {
   return zone && zone !== name && zone !== 'trycloudflare.com' ? ` https://*.${zone}` : '';
 }
 
+/**
+ * The policy of a worker that compiles WebAssembly (speech to text), sent with that one script only: the page's own
+ * policy allows none.
+ */
+export const WASM_WORKER_POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'";
+
 /** Headers for every response. `host` is the validated Host header, used to allow the WebSocket of this page. */
 export function securityHeaders(host) {
   const ws = host && HOST_RE.test(host) ? ` ws://${host} wss://${host}` : '';

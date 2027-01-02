@@ -1,6 +1,6 @@
 // Desk in a backup (docs/BACKUP.md, group `desk`; docs/DESK.md). What is carried, all inside the seal: the store
-// (desk.sqlite, as a copy SQLite makes while Desk runs, never a plain copy of a file in use), its media, and each API
-// number's key file. Never carried: a QR number's WhatsApp link (<config>/desk/links: a second computer on one number
+// (desk.sqlite, as a copy SQLite makes while Desk runs, never a plain copy of a file in use), its media (posts' files
+// too), and the key file of each API number and of each other account. Never carried: a QR number's WhatsApp link (<config>/desk/links: a second computer on one number
 // would fight the first and break its keys), the local key, and the sign-ins of the people's devices.
 //
 //   deskSeam()         for gatherBackup: the store's copy, asked of the running Desk over its local socket
@@ -57,7 +57,7 @@ export function deskSeam({ call = callDesk, key = readLocalKey, open = openStore
       }
       return { included: true, data: fs.readFileSync(copy) };
     } catch (e) {
-      return { included: false, why: `Desk's store could not be copied: ${String((e && e.message) || e).slice(0, 160)}` };
+      return { included: false, why: `Inbox's store could not be copied: ${String((e && e.message) || e).slice(0, 160)}` };
     } finally {
       if (copy) fs.rmSync(copy, { force: true });
     }
@@ -84,14 +84,14 @@ export function deskRestoreSeam({ addon = null, mark = null } = {}) {
       // Paused, never turned off: his setting stays, so a start that fails after the restore is tried again at the
       // dashboard's next start. A Desk that did not end stops the restore before any file is replaced.
       const r = await a.pause();
-      if (!r || r.ok === false) throw new Error((r && r.error) || 'Desk did not stop');
+      if (!r || r.ok === false) throw new Error((r && r.error) || 'Inbox did not stop');
     },
     async after({ restored = false } = {}) {
       const { a, m } = await deps();
       if (restored) await m();
-      if (!was) return { said: restored ? 'Desk\'s chats are back: when you turn Desk on, link each WhatsApp number again.' : null };
+      if (!was) return { said: restored ? 'Inbox\'s chats are back: when you turn Inbox on, link each WhatsApp number again.' : null };
       const r = await a.start().catch((e) => ({ ok: false, error: e.message }));
-      return { said: r && r.ok ? (restored ? 'Desk runs again with its chats back: link each WhatsApp number again (Desk, Settings, Numbers).' : null) : `Desk did not start again: ${(r && r.error) || 'no reason given'}` };
+      return { said: r && r.ok ? (restored ? 'Inbox runs again with its chats back: link each WhatsApp number again (Inbox, Settings, Numbers).' : null) : `Inbox did not start again: ${(r && r.error) || 'no reason given'}` };
     },
   };
 }

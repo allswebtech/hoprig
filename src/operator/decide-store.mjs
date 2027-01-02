@@ -19,7 +19,7 @@ import path from 'node:path';
 import { cleanInput } from '../assistant/fence.mjs';
 import { stateDir } from '../paths.mjs';
 import { familyOf } from '../models/tiers.mjs';
-import { replaceFile } from '../replacefile.mjs';
+import { replaceFile, writeTmp } from '../replacefile.mjs';
 
 /** A decision as counted when its provider reports no usage: above the largest measured on the cheapest model (540
  * calls: 3,434 tokens on average, 3,716 at most; Claude Code adds its own parts to the prompt). */
@@ -117,7 +117,7 @@ export function decideStore({ dir = () => path.join(stateDir(), 'operator'), now
   const write = (d) => {
     fs.mkdirSync(dir(), { recursive: true });
     const tmp = `${file()}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(d));
+    writeTmp(tmp, JSON.stringify(d));
     replaceFile(tmp, file());
   };
   const normal = (d) => {
@@ -268,7 +268,7 @@ function writeHolds(h, now) {
   if (h.owner == null && h.tia == null) return fs.rmSync(holdFile(), { force: true });
   fs.mkdirSync(path.dirname(holdFile()), { recursive: true });
   const tmp = `${holdFile()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ owner: h.owner, tia: h.tia, at: now }));
+  writeTmp(tmp, JSON.stringify({ owner: h.owner, tia: h.tia, at: now }));
   replaceFile(tmp, holdFile());
 }
 

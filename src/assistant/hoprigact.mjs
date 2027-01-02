@@ -19,6 +19,7 @@ import { ASSISTANT_NAME } from './tia.mjs';
 import { comp, computer, findSession, session, toolError } from './toolkit.mjs';
 import { SETTINGS, auto_mode_act, change_setting_act } from './owner-tools.mjs';
 import { isPaid } from './spend.mjs';
+import { PROVIDER_ACTS } from './provideracts.mjs';
 
 // The inventory is read when an act is first judged, never when this file loads: the server starts without reading it.
 let ROWS = null;
@@ -65,6 +66,9 @@ const sessionsWord = (n) => (n === 1 ? '1 session' : `${n} sessions`);
 
 /** What an act records so that Undo in Activity can put it back (acts that cannot say how, say what to do instead). */
 const undoOf = (act, item, value) => ({ act, item, ...(value !== undefined ? { value } : {}) });
+
+// Money: changed only on a card (door.mjs), so one press of Undo, which has none, cannot put them back.
+const MONEY_SETTINGS = ['new_session_lead', 'new_session_helpers', 'new_session_others'];
 
 // ---- the acts. level: levelFor of the row's facts. what: one line for `list`. needs: the arguments. ----
 export const ACTS = {
@@ -172,6 +176,7 @@ export const ACTS = {
       if (typeof a.value !== 'boolean') throw toolError('value is true (hold) or false (release)', 'call again with true or false');
       thisOnly(a);
     },
+    cardLines: (a) => [a.value ? 'Hold new starts by schedules and by Tia?' : 'Release the held starts, so schedules and Tia start again?'],
     async run(ops, a) {
       await mend(ops, a.value ? 'hold' : 'release', { by: 'tia' });
       return { summary: a.value ? 'New starts by schedules and by her are held.' : 'Held starts are released.', data: { held: a.value }, audit: { held: a.value, undo: undoOf('hold-starts', undefined, !a.value) } };
@@ -202,6 +207,7 @@ export const ACTS = {
       for (const k of Object.keys(a.value)) if (!ok.includes(k)) throw toolError(`"${k}" is not a field of a plan she may set`, `the fields are ${ok.join(', ')}`);
       if (a.item !== undefined) ID(a, 'plan');
     },
+    cardLines: (a) => [a.item === undefined ? 'Make a plan?' : `Change the plan ${a.item}?`, ...Object.entries(a.value).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`)],
     async run(ops, a) {
       if (a.item === undefined) {
         const r = await ops.route({ computer: comp(a), method: 'POST', path: '/api/work/plans', body: a.value });
@@ -277,13 +283,17 @@ export const ACTS = {
     },
   },
   'auto-mode': {
-    what: 'Auto mode: on or off, its order, and whether a session moves back (was set_auto_mode)',
-    needs: ['value: { enabled?, order?, return_to_preferred? }'],
+    what: 'Auto mode: on or off, its order, how it picks, moving back, and pay-per-use providers (was set_auto_mode)',
+    needs: ['value: { enabled?, order?, return_to_preferred?, mode?: chooses|order, back_when?: now|idle, pay_per_use?, carry_restart? }'],
     check(a) {
       needs(a, 'value');
       if (!a.value || typeof a.value !== 'object' || Array.isArray(a.value)) throw toolError('value is an object', 'give enabled, order or return_to_preferred');
-      const bad = Object.keys(a.value).find((k) => !['enabled', 'order', 'return_to_preferred'].includes(k));
-      if (bad) throw toolError(`"${bad}" is not part of Auto mode`, 'give enabled, order or return_to_preferred');
+      const bad = Object.keys(a.value).find((k) => !AUTO_KEYS.includes(k));
+      if (bad) throw toolError(`"${bad}" is not part of Auto mode`, `give ${AUTO_KEYS.join(', ')}`);
+      if ('carry_restart' in a.value && typeof a.value.carry_restart !== 'boolean') throw toolError('carry_restart is true or false', 'call again');
+      if ('pay_per_use' in a.value && typeof a.value.pay_per_use !== 'boolean') throw toolError('pay_per_use is true or false', 'call again');
+      if ('mode' in a.value && !['chooses', 'order'].includes(a.value.mode)) throw toolError('mode is "chooses" or "order"', 'call again');
+      if ('back_when' in a.value && !['now', 'idle'].includes(a.value.back_when)) throw toolError('back_when is "now" or "idle"', 'call again');
       if ('enabled' in a.value && typeof a.value.enabled !== 'boolean') throw toolError('enabled is true or false', 'call again');
       if ('return_to_preferred' in a.value && typeof a.value.return_to_preferred !== 'boolean') throw toolError('return_to_preferred is true or false', 'call again');
       if ('order' in a.value && !(Array.isArray(a.value.order) && a.value.order.length >= 1 && a.value.order.length <= 10 && a.value.order.every((n) => typeof n === 'string' && NAME.test(n)))) throw toolError('order is a list of 1 to 10 provider names', 'call get_computer_status with providers: true for the names');
@@ -298,6 +308,7 @@ export const ACTS = {
       return { ...r, audit: { undo: Object.keys(value).length ? { act: 'auto-mode', value } : { say: 'switch it back on the Providers page' } } };
     },
   },
+  ...PROVIDER_ACTS,
   'change-setting': {
     what: 'change one dashboard setting (was change_setting; get_computer_status with settings: true shows the keys)',
     needs: ['item: the setting key', 'value: its new value'],
@@ -313,7 +324,7 @@ export const ACTS = {
       const m = mapSetting(a);
       const before = await change_setting_act.before(ops, m);
       const r = await change_setting_act.run(ops, m);
-      return { ...r, audit: { setting: a.item, undo: before.current === null ? { say: 'set it back by hand in Settings' } : { act: 'change-setting', item: a.item, value: before.current } } };
+      return { ...r, audit: { setting: a.item, undo: before.current === null || MONEY_SETTINGS.includes(a.item) ? { say: 'set it back with change-setting or in Settings' } : { act: 'change-setting', item: a.item, value: before.current } } };
     },
   },
 };
@@ -334,7 +345,8 @@ export async function putBack(ops, e, ctx) {
   await inv.run(ops, args, ctx);
 }
 
-const mapAuto = (a) => ({ ...(a.value && a.value.enabled !== undefined ? { enabled: a.value.enabled } : {}), ...(a.value && a.value.order ? { order: a.value.order } : {}), ...(a.value && a.value.return_to_preferred !== undefined ? { return_to_preferred: a.value.return_to_preferred } : {}), ...(a.computer ? { computer: a.computer } : {}) });
+const AUTO_KEYS = ['enabled', 'order', 'return_to_preferred', 'mode', 'back_when', 'pay_per_use', 'carry_restart'];
+const mapAuto = (a) => ({ ...Object.fromEntries(AUTO_KEYS.filter((k) => a.value && a.value[k] !== undefined).map((k) => [k, a.value[k]])), ...(a.computer ? { computer: a.computer } : {}) });
 const mapSetting = (a) => ({ key: a.item, value: a.value, ...(a.computer ? { computer: a.computer } : {}) });
 const placeWord = (n) => ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'][n - 1];
 const bytesWord = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);

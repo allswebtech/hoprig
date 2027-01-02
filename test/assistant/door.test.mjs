@@ -215,6 +215,13 @@ test('every route her tools use is in the table, and nothing else', async () => 
     ops.workPlans({ computer: c }), ops.workPlanOne({ computer: c, id: 'launch-the-shop' }), ops.workTaskPlan({ computer: c, id: 'write-the-notes', at: 0, plan: 'launch-the-shop', milestone: 'ship', after: [] }),
     ops.route({ computer: c, method: 'POST', path: '/api/work/plans', body: { title: 'Launch', goal: 'Ship it' } }), ops.route({ computer: c, method: 'POST', path: '/api/work/plans/launch-the-shop', body: { seen: 'a'.repeat(16), title: 'Launch two' } }),
     ops.workGoal({ computer: c, goal: 'Make the shop load fast on a phone', project: 'shop', dryRun: true }), ops.workGoal({ computer: c, goal: 'Make the shop load fast on a phone', project: 'shop' }),
+    // A provider's model and map and the gateway's combos (provideracts.mjs): each write on the card of that very act.
+    ops.route({ computer: c, method: 'GET', path: '/api/providers/alpha/health' }),
+    ...[[{ act: 'provider-set', item: 'alpha', value: { model: 'm' } }, 'POST', '/api/providers/alpha/set', { model: 'm', check: true }],
+      [{ act: 'gateway-combo', item: 'gw', value: { name: 'n' } }, 'POST', '/api/gatewayhost/gw/combos/make', { confirm: 'box2', name: 'n' }],
+      [{ act: 'gateway-combo', item: 'gw', value: { name: 'n', remove: true } }, 'GET', '/api/gatewayhost/gw/combos'],
+      [{ act: 'gateway-combo', item: 'gw', value: { name: 'n', remove: true } }, 'POST', '/api/gatewayhost/gw/combos/x1/remove', { confirm: 'box2' }],
+    ].map(([input, method, path, body]) => runConfirmed({ id: 'c_cfg', tool: 'hoprig_act', input }, () => ops.route({ computer: c, method, path, body }))),
   ];
   const results = await Promise.allSettled(runs);
   const errors = results.filter((x) => x.status === 'rejected').map((x) => x.reason.message);
@@ -427,4 +434,11 @@ test('a Fix, and an add-on\'s install or update, pass the door only as the act o
     assert.equal(runConfirmed(c, () => checkRoute('POST', `/api/addons/trouteai/${a}`, {}, stubCtx())).tool, 'manage_computer addon');
     assert.throws(() => runConfirmed(c, () => checkRoute('POST', `/api/addons/relay/${a}`, {}, stubCtx())), /owner's own/, 'another add-on');
   }
+});
+
+test('a gateway\'s combo names are read with no card, so the card of a removal can be made; a write never is', () => {
+  assert.equal(checkRoute('GET', '/api/gatewayhost/gw/combos', undefined, stubCtx()).tool, 'hoprig_act gateway-combo');
+  refused(() => checkRoute('GET', '/m/box2/api/gatewayhost/gw/combos', undefined, stubCtx()));
+  refused(() => checkRoute('POST', '/api/gatewayhost/gw/combos/x1/remove', { confirm: 'box2' }, stubCtx()));
+  refused(() => checkRoute('POST', '/api/gatewayhost/gw/combos/make', { confirm: 'box2', name: 'n' }, stubCtx()));
 });

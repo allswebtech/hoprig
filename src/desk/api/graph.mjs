@@ -8,9 +8,10 @@
 // learns at once whether the app secret is right. Neither the token nor the secret is ever put in an error, a log line
 // or an answer.
 import crypto from 'node:crypto';
+import { NEVER_LEFT } from '../social/http.mjs';
 
 export const GRAPH_BASE = 'https://graph.facebook.com';
-export const GRAPH_VERSION = 'v25.0';
+export const GRAPH_VERSION = 'v27.0';
 export const GRAPH_TIMEOUT_MS = 20_000;
 /** Media of a message come only from Meta's own hosts (and the Graph host itself): the token is never sent elsewhere. */
 export const MEDIA_HOSTS = ['fbcdn.net', 'fbsbx.com'];
@@ -55,7 +56,7 @@ const hostIn = (host, list) => list.some((h) => host === h || host.endsWith(`.${
 
 /**
  * A Graph client for `token` and `appSecret`. `base`, `version`, `fetch`: for the tests (a fake Graph on 127.0.0.1).
- * → { get(path, query), post(path, body), upload(path, form), download(mediaId, { maxBytes }) }
+ * → { get(path, query), post(path, body), upload(path, form), del(path), download(mediaId, { maxBytes }) }
  */
 export function graphClient({ token, appSecret, base = GRAPH_BASE, version = GRAPH_VERSION, fetch = globalThis.fetch, timeoutMs = GRAPH_TIMEOUT_MS }) {
   if (typeof token !== 'string' || !KEEP.test(token)) throw new Error('not an access token');
@@ -79,7 +80,10 @@ export function graphClient({ token, appSecret, base = GRAPH_BASE, version = GRA
     try {
       res = await fetch(u, { ...init, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
     } catch (e) {
-      throw new GraphError(0, null, null, e?.name === 'TimeoutError' ? 'Graph did not answer in time' : 'Graph could not be reached');
+      const err = new GraphError(0, null, null, e?.name === 'TimeoutError' ? 'Graph did not answer in time' : 'Graph could not be reached');
+      // False: the request never reached the network, so the same call may be made again.
+      err.left = !NEVER_LEFT.has(e?.cause?.code);
+      throw err;
     }
     let data = null;
     const text = await res.text().catch(() => '');
@@ -103,6 +107,7 @@ export function graphClient({ token, appSecret, base = GRAPH_BASE, version = GRA
     get: (path, query) => call(url(path, query), { method: 'GET', headers: auth }),
     post: (path, body) => call(url(path), { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     upload: (path, form) => call(url(path), { method: 'POST', headers: auth, body: form }),
+    del: (path) => call(url(path), { method: 'DELETE', headers: auth }),
     /**
      * The bytes of a message's media: Graph names its address (on Meta's media hosts), then the bytes come from there,
      * at most `maxBytes` (a GraphError with code 'too-big' past it, read as a stream and stopped at the limit).

@@ -18,8 +18,11 @@ const { createServer } = await import('../../src/server/server.mjs');
 const doc = A.loadActs();
 const ctx = { config: () => ({ server: { roots: ['/x'] }, sessionDefaults: { permissionMode: 'default' }, assistant: { enabled: true, level: 'work', actAlone: true } }), settingsOf: () => ({ sessionDefaults: { permissionMode: 'default' } }), poke() {} };
 // The bodies of the door's fixture, and the one a route asks of a review's id.
-const BODIES_MORE = [...BODIES, { id: 'a'.repeat(24) }, { name: 'ab', project: '/x' }];
-const lets = (method, p) => [null, ...CARDS].some((card) => BODIES_MORE.some((b) => {
+const BODIES_MORE = [...BODIES, { id: 'a'.repeat(24) }, { name: 'ab', project: '/x' }, { check: true }, { confirm: 'x', name: 'n' }, { confirm: 'x' }];
+// A provider's and the gateway's writes pass only on his card of hoprig_act for that very act (provideracts.mjs).
+const CONFIG_CARDS = [{ act: 'provider-check', item: 'alpha' }, { act: 'gateway-combo', item: 'alpha', value: { name: 'n' } }, { act: 'gateway-combo', item: 'alpha', value: { name: 'n', remove: true } }]
+  .map((input) => ({ id: 'c_cfg', tool: 'hoprig_act', input }));
+const lets = (method, p) => [null, ...CARDS, ...CONFIG_CARDS].some((card) => BODIES_MORE.some((b) => {
   try {
     const f = () => checkRoute(method, p, b === null ? null : structuredClone(b), ctx);
     card ? runConfirmed(card, f) : f();

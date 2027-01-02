@@ -637,15 +637,15 @@ usage: hoprig public [status] [--json]        whether this dashboard can be reac
 `hoprig desk help` prints:
 
 ```text
-usage: hoprig desk                    Desk, the WhatsApp inbox: on or off, its address, each number, what waits
-       hoprig desk on | off           turn Desk on (it installs its libraries the first time) or off (its chats stay)
+usage: hoprig desk                    Inbox (your WhatsApp numbers): on or off, its address, each number, what waits
+       hoprig desk on | off           turn Inbox on (it installs its libraries the first time) or off (its chats stay)
        hoprig desk link [--phone <number>]
                                       link a WhatsApp number: a QR code to scan here, or with --phone (the number
                                       with its country code) an 8-character code to type on the phone
        hoprig desk unlink <number>    log that number out on WhatsApp and delete its keys
        hoprig desk export [--contact <id>]
-                                      one JSON file of everything in Desk, or of one contact
-       hoprig desk api-check [off]    for a check only: allow Connect the WhatsApp API on Desk's temporary
+                                      one JSON file of everything in Inbox, or of one contact
+       hoprig desk api-check [off]    for a check only: allow Connect the WhatsApp API on Inbox's temporary
                                       address until that address changes (real use needs the Custom public link)
 ```
 

@@ -48,7 +48,7 @@ test('the transport contract: the contract\'s events, every record name known, s
   assert.equal(T.checkEvent(ok).message.body, 'hi');
   assert.throws(() => T.checkEvent({ ...ok, extra: 1 }), /not a known key/);
   assert.throws(() => T.checkEvent({ ...ok, chat: { ...ok.chat, kind: 'group' } }), /a group has no peer/);
-  assert.throws(() => T.checkEvent({ ...ok, number: '../x' }), /not a Desk id/);
+  assert.throws(() => T.checkEvent({ ...ok, number: '../x' }), /not an Inbox id/);
   assert.throws(() => T.checkEvent({ type: 'ended', number: 'n_test1', at: 1, reason: 'tired', relink: true }), /not one of/);
   // What send() takes: one of text, a file or a template.
   assert.equal(T.checkOut({ key: 'k1', body: 'hello' }).body, 'hello');
@@ -148,7 +148,7 @@ async function onLanePort(srv) {
   throw new Error('no free port in 8496-8499');
 }
 
-test('to Desk: the dashboard calls Desk\'s local socket with the key; bodies and answers are checked on both sides', async () => {
+test('to Inbox: the dashboard calls Inbox\'s local socket with the key; bodies and answers are checked on both sides', async () => {
   const key = L.makeLocalKey();
   const sock = P.deskSocket();
   assert.equal(P.socketTooLong(sock), false, sock);
@@ -170,17 +170,18 @@ test('to Desk: the dashboard calls Desk\'s local socket with the key; bodies and
     // The wrong key, a route not in the list, a body out of shape.
     await assert.rejects(L.callDesk('GET /local/status', null, { key: 'x'.repeat(43) }), (e) => e.status === 401);
     await assert.rejects(L.callDesk('POST /local/ticket', { more: 1 }, { key }), /not a known key/, 'the caller checks its own body first');
-    await assert.rejects(L.callDesk('GET /local/nothing', null, { key }), /not a route to Desk/);
+    await assert.rejects(L.callDesk('GET /local/nothing', null, { key }), /not a route to Inbox/);
     assert.ok(seen.some((s) => s.status === 401));
   } finally {
     await new Promise((r) => srv.close(r));
   }
 });
 
-test('to the dashboard: Desk calls 127.0.0.1 only, with the key; the closed kinds of a tell and a push', async () => {
+test('to the dashboard: Inbox calls 127.0.0.1 only, with the key; the closed kinds of a tell and a push', async () => {
   const key = L.makeLocalKey();
   const { srv, seen } = server(L.TO_DASHBOARD, key, {
     'POST /api/desk/tia': (b) => ({ state: 'ok', text: JSON.stringify({ kind: 'none', person: true, why: `${b.chat.length} lines` }) }),
+    'POST /api/desk/transcribe': () => ({ state: 'off' }),
     'POST /api/desk/tell': () => ({ state: 'held' }),
     'POST /api/desk/push': () => ({ sent: true }),
     'POST /api/desk/task': () => ({ id: 'w-1' }),
@@ -237,7 +238,7 @@ test('the route list: unique names and paths, closed kinds of who, every record 
     for (const p of r.path.match(/:[a-z]+/g) || []) assert.ok(!r.params || !r.params[p.slice(1)] || typeof r.params[p.slice(1)] === 'string', `${r.name} ${p}`);
   }
   // Public: only the pages, the sign-in and Meta's callback.
-  assert.deepEqual(R.ROUTES.filter((r) => r.who === 'public').map((r) => r.name).sort(), ['hook', 'hook-handshake', 'page', 'page-script', 'page-style', 'signin']);
+  assert.deepEqual(R.ROUTES.filter((r) => r.who === 'public').map((r) => r.name).sort(), ['hook', 'hook-handshake', 'meta-media', 'page', 'page-module', 'page-script', 'page-style', 'signin']);
   // What only the owner may reach.
   for (const n of ['rules', 'rule-add', 'rule-edit', 'rule-approve', 'rule-switch', 'rule-mode', 'rule-delete', 'proposal-accept', 'settings', 'settings-save', 'numbers', 'number-link', 'number-api', 'number-unlink',
     'people', 'person-add', 'person-link', 'devices', 'device-end', 'contact-export', 'contact-delete', 'export', 'template-send', 'data-delete']) {
@@ -249,7 +250,7 @@ test('the route list: unique names and paths, closed kinds of who, every record 
   assert.equal(R.routeNamed('nothing'), null);
 });
 
-test('paths: the two Desk folders, the files in them, ids checked before they become file names', () => {
+test('paths: the two Inbox folders, the files in them, ids checked before they become file names', () => {
   assert.equal(P.deskKeyDir(), path.join(home, 'c', 'desk'));
   assert.equal(P.deskDataDir(), path.join(home, 's', 'desk'));
   for (const f of [P.signinFile(), P.localKeyFile(), P.linkAuthFile('n_abcd1'), P.linkLockFile('n_abcd1'), P.apiKeyFile('n_abcd1')]) assert.ok(f.startsWith(P.deskKeyDir() + path.sep), f);

@@ -19,11 +19,11 @@ test('the data names its tool version and holds every alias and every name it fa
   assert.match(TOOL_VERSION, /^\d+\.\d+\.\d+$/);
   for (const n of Object.values(ALIASES)) assert.ok(toolNames().includes(n), n);
   // The fallback seen on the night of the "Ambiguous model": the newest opus falls back to the one before it.
-  assert.deepEqual(FALLBACKS[0].slice(0, 2), ['claude-opus-5-5', 'claude-opus-5']);
+  assert.deepEqual(FALLBACKS[0].slice(0, 2), ['claude-opus-5-6', 'claude-opus-5-5']);
   assert.ok(toolNames().includes('claude-opus-4-8'));
-  // Each chain is followed to its end in the tool's model data (fallback_3p of 2.1.328).
+  // Each chain is followed to its end in the tool's model data (fallback_3p of 2.1.328, the last version that holds it as text).
   assert.deepEqual(FALLBACKS[0].slice(-3), ['claude-opus-4-6', 'claude-opus-4-5', 'claude-opus-4-1']);
-  assert.deepEqual(FALLBACKS.find((c) => c[0] === 'claude-sonnet-5-5').slice(-2), ['claude-sonnet-4-5', 'claude-sonnet-4-0']);
+  assert.deepEqual(FALLBACKS.find((c) => c[0] === 'claude-sonnet-5-6').slice(-2), ['claude-sonnet-4-5', 'claude-sonnet-4-0']);
   assert.equal(new Set(toolNames()).size, toolNames().length);
 });
 
@@ -31,7 +31,7 @@ test('a profile without a map is asked every name the tool can send', () => {
   const rows = namesFor({ env: {}, models: '' });
   assert.deepEqual(rows.map((r) => r.sends), toolNames());
   assert.equal(rows.find((r) => r.sends === 'claude-opus-5').why, 'what claude-opus-5-5 falls back to');
-  assert.equal(rows.find((r) => r.sends === 'claude-opus-5-5').why, 'what "opus" means today');
+  assert.equal(rows.find((r) => r.sends === 'claude-opus-5-6').why, 'what "opus" means today');
 });
 
 test("the session's map renames each name, and a name sent twice is asked once with every name that sends it", () => {
@@ -67,7 +67,7 @@ test("the profile's own model comes first, and the picture goes to it after the 
   const p = { env: { ANTHROPIC_MODEL: 'relay-large' }, models: '' };
   assert.deepEqual(namesFor(p)[0], { asks: 'relay-large', also: ['relay-large'], why: "the profile's ANTHROPIC_MODEL", sends: 'relay-large' });
   assert.equal(pictureModel(p), 'relay-large');
-  const v = { env: {}, models: 'claude-opus-5-5=relay-vision' };
+  const v = { env: {}, models: 'claude-opus-5-6=relay-vision' };
   assert.equal(pictureModel(v, mapOf(v)), 'relay-vision');
   assert.equal(pictureModel({ env: {} }), ALIASES.opus);
 });

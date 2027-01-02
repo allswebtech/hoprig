@@ -98,7 +98,7 @@ async function dashboard(t, name, conf = {}, { answer = () => [200, { type: 'mes
 
 test('C2: with the setting off a chat starts as today; on, one more MCP file, one sentence, one allowed tool', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
   const { SETUP_WORDS } = await import('../../src/chat/setupdoor.mjs');
-  const { SETUP_RULE } = await import('../../src/chat/setupmcp.mjs');
+  const { CONFIG_RULE, SETUP_RULE } = await import('../../src/chat/setupmcp.mjs');
   const off = await dashboard(t, 'setup-off', { chatSetup: false });
   const a = await off.owner('POST', '/api/chats', { dir: off.shop, profile: 'max', permissionMode: 'manual', text: 'hello' });
   assert.equal(a.status, 200, JSON.stringify(a.json));
@@ -127,7 +127,7 @@ test('C2: with the setting off a chat starts as today; on, one more MCP file, on
   assert.deepEqual(strip(given), strip(today), 'nothing else differs');
   assert.equal(given.filter((x) => x === '--mcp-config').length, 1);
   assert.equal(given[given.indexOf('--append-system-prompt') + 1], SETUP_WORDS);
-  assert.equal(given[given.indexOf('--allowedTools') + 1], SETUP_RULE);
+  assert.equal(given[given.indexOf('--allowedTools') + 1], `${SETUP_RULE},${CONFIG_RULE}`);
   const conf = JSON.parse(fs.readFileSync(given[given.indexOf('--mcp-config') + 1], 'utf8'));
   const server = conf.mcpServers['hoprig-setup'];
   assert.deepEqual(server.args.slice(-2), ['mcp', '--setup']);
@@ -235,7 +235,8 @@ test('C2: tools/list is the same bytes on every call, and its input is closed', 
   const a = await list();
   assert.equal(await list(), a);
   const tools = JSON.parse(a).result.tools;
-  assert.deepEqual(tools.map((x) => x.name), ['set_up']);
+  assert.deepEqual(tools.map((x) => x.name), ['set_up', 'config']);
+  assert.equal(tools[1].inputSchema.additionalProperties, false);
   assert.equal(tools[0].inputSchema.additionalProperties, false);
   assert.equal(tools[0].inputSchema.required, undefined, 'every field optional');
 });
@@ -563,12 +564,12 @@ test('MUST-FIX 4: a chat opened or written in from a main computer page (its mar
 
 test('a change to a route the provider refuses changes nothing and the chat says why; one it serves is changed as today; no new route, no ask', { timeout: 120_000, skip: SHELL_STANDINS.skip }, async (t) => {
   const { forgetModels, modelsFor } = await import('../../src/models/catalog.mjs');
-  const SAID = 'There is an issue with the selected model (claude-opus-5-5). It may not exist or you may not have access to it.';
-  const refuse = (b) => (b.model === 'claude-opus-5-5' ? [400, { type: 'error', error: { type: 'invalid_request_error', message: SAID } }]
+  const SAID = 'There is an issue with the selected model (claude-opus-5-6). It may not exist or you may not have access to it.';
+  const refuse = (b) => (b.model === 'claude-opus-5-6' ? [400, { type: 'error', error: { type: 'invalid_request_error', message: SAID } }]
     : b.model === 'claude-haiku-4-5' ? [400, { type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens: must be at least 16' } }] : [200, { type: 'message', content: [] }]);
   const d = await dashboard(t, 'setup-proof', {}, { answer: refuse });
   forgetModels('gate');
-  await modelsFor('gate', { fetchImpl: async () => new Response(JSON.stringify({ data: ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-5-5'].map((id) => ({ id })) })) });
+  await modelsFor('gate', { fetchImpl: async () => new Response(JSON.stringify({ data: ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-5-6'].map((id) => ({ id })) })) });
   const chatF = d.app.features.find((f) => f.name === 'chat');
   const tokenOf = async (id) => {
     const f = path.join(d.box.state, 'setup-servers', `${id}.token`);
@@ -577,7 +578,7 @@ test('a change to a route the provider refuses changes nothing and the chat says
   };
   const call = async (id, body) => (await request(d.base, 'POST', '/api/chat-setup', { body, headers: { Authorization: `Bearer ${await tokenOf(id)}` } })).json;
   const lines = async (id) => (await d.owner('GET', `/api/chats/${id}`)).json.events.filter((e) => e.kind === 'setup-line');
-  const WHY = `It could not be changed: Gate refused claude-opus-5-5 (400): ${SAID}`;
+  const WHY = `It could not be changed: Gate refused claude-opus-5-6 (400): ${SAID}`;
 
   const id = (await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'max', model: 'opus', permissionMode: 'manual', text: 'sleep' })).json.id;
   // Another provider: one request first (max_tokens 1), on the model the chat would send there.
@@ -587,12 +588,12 @@ test('a change to a route the provider refuses changes nothing and the chat says
   assert.deepEqual((await lines(id)).map((e) => [e.text, e.undo]), [[WHY, false]], 'the chat says why, in the provider own words');
   assert.equal(d.asked.length, 1);
   assert.equal(d.asked[0].url, 'http://127.0.0.1:9/v1/messages');
-  assert.deepEqual(d.asked[0].body, { model: 'claude-opus-5-5', max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] });
+  assert.deepEqual(d.asked[0].body, { model: 'claude-opus-5-6', max_tokens: 1, messages: [{ role: 'user', content: 'Hi' }] });
   // A change that moves no route asks nothing.
   assert.equal((await call(id, { scope: 'chat', lead_effort: 'high' })).text, 'Applied. Go on.');
   assert.equal(d.asked.length, 1, 'nothing asked for an effort');
   // Helpers on a model the provider refuses: the same.
-  const h = await call(id, { scope: 'chat', helpers_provider: 'gate', helpers_models: { runner: 'claude-opus-5-5' } });
+  const h = await call(id, { scope: 'chat', helpers_provider: 'gate', helpers_models: { runner: 'claude-opus-5-6' } });
   assert.deepEqual([h.isError, h.text], [true, `${WHY} Nothing was changed.`]);
   assert.deepEqual([chatF.recordOf(id).helpers ?? null, chatF.recordOf(id).lead], [null, false], 'no helpers, Lead still off');
   assert.equal(d.asked.length, 2);
@@ -606,7 +607,7 @@ test('a change to a route the provider refuses changes nothing and the chat says
 
   // A model change that applies at once in a chat on a key provider: refused the same way, the model stays.
   const two = (await d.owner('POST', '/api/chats', { dir: d.shop, profile: 'gate', model: 'claude-sonnet-4-5', permissionMode: 'manual', text: 'sleep' })).json.id;
-  const now = await call(two, { scope: 'chat', lead_model: 'claude-opus-5-5' });
+  const now = await call(two, { scope: 'chat', lead_model: 'claude-opus-5-6' });
   assert.deepEqual([now.isError, now.text], [true, `${WHY} Nothing was changed.`]);
   assert.equal(chatF.recordOf(two).model, 'claude-sonnet-4-5');
   assert.deepEqual((await lines(two)).map((e) => e.text), [WHY]);

@@ -108,7 +108,7 @@ test('C1: refused in fixed words: Ultracode as a default, a mode only the page s
   assert.equal(planSetup({ scope: 'default', permission_mode: 'plan' }, facts()).refused, null, 'stricter for new sessions is fine');
   assert.equal(planSetup({ scope: 'chat', lead_model: 'opus' }, facts()).refused, 'Nothing to change: this is the set-up already.');
   assert.equal(planSetup({ lead_model: 'sonnet' }, facts()).refused, SAY.SCOPE);
-  assert.equal(planSetup({ scope: 'chat', pay_per_use: true }, facts()).refused, 'Also use pay-per-use providers is the owner\'s own switch on the Providers page.');
+  assert.equal(planSetup({ scope: 'chat', pay_per_use: true }, facts()).refused, 'set_up does not turn pay-per-use providers on: config does (act auto-mode, value { pay_per_use: true }, on his card).');
   assert.match(planSetup({ scope: 'chat', color: 'red' }, facts()).refused, /^"color" is not a field of set_up\./);
 });
 
@@ -130,7 +130,7 @@ test('C1: Auto mode that would then use a provider billed by use asks first; add
   const paidIn = { auto: { order: ['max', 'kimi'], payPerUse: true } };
   assert.deepEqual(planSetup({ auto_on: true }, facts(paidIn)).card, ['Auto mode would then use Kimi, which is billed by use.']);
   assert.equal(planSetup({ auto_on: true }, facts()).card, null);
-  assert.equal(planSetup({ auto_order: ['max', 'kimi'] }, facts()).refused, 'Also use pay-per-use providers is the owner\'s own switch on the Providers page.');
+  assert.equal(planSetup({ auto_order: ['max', 'kimi'] }, facts()).refused, 'set_up does not turn pay-per-use providers on: config does (act auto-mode, value { pay_per_use: true }, on his card).');
   const reorder = planSetup({ auto_order: ['gate', 'max'] }, facts({ auto: { enabled: true } }));
   assert.equal(reorder.card, null);
   assert.deepEqual(reorder.now, ['auto.order']);

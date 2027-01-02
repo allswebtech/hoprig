@@ -253,7 +253,7 @@ test('a program named by a full path into the computer\'s own folders is refused
   const r = await runFixture([prog, '--version'], { SEAL_MODE: 'fullpath' });
   assert.equal(r.code, 1, r.out);
   assert.ok(r.out.includes(`A TEST STARTED A COMPUTER PROGRAM BY ITS FULL PATH: ${fixture.split(path.sep).join('/')} (it ran: /usr/bin/${prog} --version`), r.out);
-  assert.match(r.out, /the facts `sysFacts` is given, or `--offline`/, 'the same words as AGENTS.md');
+  assert.match(r.out, /the facts `sysFacts` is given, or `--offline`/, 'the same words as test/AGENTS.md');
 });
 
 test('a program a test names in HOPRIG_SEAL_REAL may be started by its full path, and a trapped name never', { timeout: 120_000, skip: process.platform === 'win32' && 'POSIX paths' }, async () => {

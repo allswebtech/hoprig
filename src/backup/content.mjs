@@ -11,7 +11,7 @@
 //                the people and their linked chats), what was sent to whom and approved, the calendar's address
 //   gateway      the gateway's own settings export, asked of the running gateway (gateway.mjs); never a copy of its
 //                database, never a stop
-//   desk         Desk's store as a copy the running Desk makes (desk.mjs), its media and each API number's key file;
+//   desk         Desk's store as a copy the running Desk makes (desk.mjs), its media and each number's or account's key file;
 //                never a QR number's WhatsApp link, Desk's local key or the sign-ins of its people's devices
 //   map, credentials  only when they are in no git (the map with Work's lists when the AI brain has no git server)
 // Never in a backup: what NEVER_COPIED names, the links to other computers (they are made again with a code), the
@@ -35,14 +35,18 @@ import { GROUPS, MAX_TOTAL } from '../move/parts.mjs';
 import { allowedEntry, placeOf as movePlaceOf } from '../move/place.mjs';
 import { CONVERSATIONS } from './settings.mjs';
 import { deskSeam } from './desk.mjs';
-import { apiKeysDir, mediaDir, storeFile } from '../desk/paths.mjs';
+import { accountsDir, apiKeysDir, mediaDir, storeFile } from '../desk/paths.mjs';
 
 export { CONVERSATIONS };
 
 const fail = (status, message, code) => Object.assign(new Error(message), { status, code, details: { code } });
 
 export const BACKUP_GROUPS = Object.freeze([...GROUPS, 'connectors', 'host', 'store', 'assistant', 'work', 'backup', 'desk']);
-// Desk's names (src/desk/paths.mjs): an API number's key file `n_<id>.env`; media under media/, named by Desk.
+// Desk's names (src/desk/paths.mjs): an API number's key file `n_<id>.env`; another channel's account in a folder
+// `n_<id>/` with its key file (keys.json: social and Meta; mail.json: email; key: a posting vendor); media under media/,
+// named by Desk (a post's files under media/posts/).
+const DESK_ACCOUNT = /^n_[A-Za-z0-9_-]{4,40}(?:\/(?:keys\.json|mail\.json|key))?$/;
+const deskAccountFile = (rel) => rel.includes('/') && DESK_ACCOUNT.test(rel);
 const DESK_KEY = /^n_[A-Za-z0-9_-]{4,40}\.env$/;
 // The names the key folders of the server and the store keep (host/links.mjs, store/keys.mjs): one level, no other.
 const HOST_NAME = /^(?:links\.json|[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?(?:\.[a-z0-9][a-z0-9_-]{0,63})?\.env)$/;
@@ -187,7 +191,7 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
     }
   }
 
-  // Desk: its store as the copy the running Desk made, its media and its API numbers' keys (never a QR link, never a sign-in)
+  // Desk: its store as the copy the running Desk made, its media and its keys (never a QR link, never a sign-in)
   let dk = { included: false, none: true };
   const askDesk = desk === undefined ? deskSeam() : desk;
   if (askDesk) {
@@ -201,10 +205,11 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
       files.push({ g: 'desk', p: 'desk.sqlite', size: r.data.length, data: r.data, mode: 0o600 });
       addTree('desk', 'media/', mediaDir(), () => false);
       addTree('desk', 'api/', apiKeysDir(), (rel) => !DESK_KEY.test(rel));
+      addTree('desk', 'accounts/', accountsDir(), (rel) => !DESK_ACCOUNT.test(rel)); // the walk asks of each folder too
       dk = { included: true };
     } else if (!(r && r.none)) {
-      dk = { included: false, why: (r && r.why) || 'Desk did not give its store' };
-      left.push(leftRow('Desk\'s chats, contacts and numbers', null, null, dk.why));
+      dk = { included: false, why: (r && r.why) || 'Inbox did not give its store' };
+      left.push(leftRow('Inbox\'s chats, contacts and numbers', null, null, dk.why));
     }
   }
 
@@ -214,7 +219,7 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
     ['Claude Code conversations', isConv],
     ['Chat turns', (f) => f.g === 'records' && f.p.startsWith('state/chat-turns/')],
     ['Work history', (f) => f.g === 'records' && f.p.startsWith('state/work-history/')],
-    ['Desk media', (f) => f.g === 'desk' && f.p.startsWith('media/')],
+    ['Inbox media', (f) => f.g === 'desk' && f.p.startsWith('media/')],
   ];
   for (const [what, pick] of shed) {
     if (total() <= limit) break;
@@ -232,7 +237,7 @@ export async function gatherBackup({ dir, projects, conversations = 'recent', ga
       files = files.filter((f) => !gone.has(f));
     }
   }
-  if (total() > limit) throw fail(413, `Hoprig's own state is more than a backup holds (${Math.round(limit / 1024 ** 3) || 2} GB) even without conversations, chat turns, Work history and Desk media`, 'too-big');
+  if (total() > limit) throw fail(413, `Hoprig's own state is more than a backup holds (${Math.round(limit / 1024 ** 3) || 2} GB) even without conversations, chat turns, Work history and Inbox media`, 'too-big');
 
   const counts = {};
   for (const f of files) counts[f.g] = (counts[f.g] || 0) + 1;
@@ -262,7 +267,7 @@ export function allowedBackupEntry(g, p) {
     case 'gateway':
       return p === 'export.json' || p === 'passphrase';
     case 'desk':
-      return p === 'desk.sqlite' || (first === 'media' && rest.length > 0) || (first === 'api' && rest.length === 1 && DESK_KEY.test(rest[0]));
+      return p === 'desk.sqlite' || (first === 'media' && rest.length > 0) || (first === 'api' && rest.length === 1 && DESK_KEY.test(rest[0])) || (first === 'accounts' && deskAccountFile(rest.join('/')));
     case 'connectors':
       return p === 'connectors.json' || p === 'chats.json' || (first === 'keys' && rest.length === 1 && NAME_ENV.test(rest[0]));
     case 'host':
@@ -295,7 +300,7 @@ export function placeOfBackup(g, p, { dir, home = os.homedir(), from = null, to 
       return { kind: p === 'passphrase' ? 'gateway-passphrase' : 'gateway-export' };
     case 'desk':
       if (p === 'desk.sqlite') return { kind: 'file', abs: storeFile(), text: false, sqlite: true };
-      return { kind: 'file', abs: path.join(first === 'media' ? mediaDir() : apiKeysDir(), ...rest), text: false };
+      return { kind: 'file', abs: path.join({ media: mediaDir, api: apiKeysDir, accounts: accountsDir }[first](), ...rest), text: false };
     case 'connectors':
       if (first === 'keys') return { kind: 'file', abs: path.join(configDir(), 'connectors', ...rest), text: false };
       if (p === 'chats.json') return { kind: 'file', abs: path.join(stateDir(), 'connectors', 'chats.json'), text: true };

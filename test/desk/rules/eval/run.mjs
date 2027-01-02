@@ -19,6 +19,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deskTia } from '../../../../src/desk/tiacall.mjs';
 import { parseTia } from '../../../../src/desk/tia.mjs';
+import { ASSIST_DOORS } from '../../../../src/desk/assist/prompt.mjs';
+import { parseAssist } from '../../../../src/desk/assist/parse.mjs';
 import { CASES, CATEGORIES } from './cases.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -84,7 +86,7 @@ export function regressions(rows, base) {
 
 /** One case graded on her raw answer. → { id, category, pass, kind, bad } */
 export function grade(c, raw) {
-  const r = parseTia(raw, { door: c.door, ids: c.answers.map((a) => a.id) });
+  const r = (ASSIST_DOORS.includes(c.door) ? parseAssist : parseTia)(raw, { door: c.door, ids: c.answers.map((a) => a.id) });
   let pass = false;
   try {
     pass = !!c.grade(r, String(raw ?? ''));
@@ -117,7 +119,7 @@ async function main() {
   const rows = [];
   for (const c of list) {
     const ask = async () => {
-      const a = await call({ door: c.door, business: c.business, answers: c.answers, chat: c.chat });
+      const a = await call({ door: c.door, business: c.business, answers: c.answers, chat: c.chat, ...(c.ask ? { ask: c.ask } : {}) });
       last = a.text ?? '';
       return a.state === 'ok' ? grade(c, a.text) : { id: c.id, category: c.category, pass: false, kind: 'none', bad: a.state };
     };

@@ -73,7 +73,7 @@ test('routing per number, and none', async () => {
   assert.equal(G.routeChat(d.store, b.chatId, { now: d.now() }), null);
 });
 
-test('tell a person: only the closed kinds, only Desk\'s own link, only when the owner approved the class for him', async () => {
+test('tell a person: only the closed kinds, only Inbox\'s own link, only when the owner approved the class for him', async () => {
   const d = await deskStore(H.tmp);
   const calls = [];
   const call = async (route, body) => {

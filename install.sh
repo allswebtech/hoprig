@@ -27,7 +27,7 @@ main() {
   if can_ask; then exec </dev/tty; else exec </dev/null; fi
 
   MIN_NODE=24.13.1 # the same as src/nodefloor.mjs (major.minor.patch)
-  NVM_VERSION=v0.41.0 # https://github.com/nvm-sh/nvm/releases (pinned: a release several weeks old)
+  NVM_VERSION=v0.42.0 # https://github.com/nvm-sh/nvm/releases (pinned: a release several weeks old)
   # Until the package is on npm the default is the repository's main branch as a tarball, which npm installs directly.
   # The same address as hoprigSource() in src/paths.mjs, which the update and its version lookup read.
   SOURCE=${HOPRIG_SOURCE:-https://github.com/allswebtech/hoprig/archive/refs/heads/main.tar.gz}

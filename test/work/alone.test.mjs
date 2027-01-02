@@ -227,6 +227,12 @@ test('the words: stream reading, limits of the time limit', () => {
   assert.equal(branchOf('Renew The Domain!'), 'work/renew-the-domain');
 });
 
+test('a run that ends at a usage limit says limit, in every way Claude Code words it; a busy gateway and an error do not', () => {
+  const limit = (words) => readStream([JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: words })]).result.limit;
+  for (const w of ['Fable 5.2 requires usage credits. Switch to another model to continue.', "You've hit your 5-hour limit · resets 5pm (Europe/Berlin)", "You've reached your weekly limit", 'Claude usage limit reached']) assert.equal(limit(w), true, w);
+  for (const w of ['Server is temporarily limiting requests (not your usage limit) · Rate limit', 'API Error: 500 something broke']) assert.equal(limit(w), false, w);
+});
+
 // A run of the schedule moves such a task on by itself (alone-repeat.test.mjs); a run he starts himself waits for his Accept.
 test('Accept on a repeating task run by itself makes its next occurrence, with the run time carried over', async () => {
   const runs = workRuns({ config: () => cfg, chat: { open() {}, peek() {} }, log: () => {} });

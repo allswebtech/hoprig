@@ -3,14 +3,32 @@
 // or the dashboard started again), so a page that saw another numbering starts over instead of mixing two.
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import v8 from 'node:v8';
+import vm from 'node:vm';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 export const EVENTS_MAX = 5000; // kept in memory; the page asks for the last few hundred at a time
 export const WINDOW_MAX = 400; // the most events one answer to the page carries without starting over
 
+let gc = null;
+/** Give the memory of lists just packed back now: an idle process would not collect it for a long time. */
+export function collectGarbage() {
+  if (!gc) {
+    v8.setFlagsFromString('--expose-gc');
+    gc = vm.runInNewContext('gc');
+  }
+  gc();
+}
+
 export class Timeline extends EventEmitter {
+  // The list, or while nobody reads it (cool) the same list packed: a tenth of the memory, and back as it was, with its
+  // numbers, at the next read of `events`.
+  #list = [];
+  #cold = null; // { packed, count, words }
+
   constructor() {
     super();
-    this.events = [];
+    this.usedAt = 0; // when `events` was last read
     this.base = 0; // the number of the first event in `events`
     // Random at the start, so a restart of the dashboard never reuses the numbering a page saw before.
     this.epoch = crypto.randomInt(1, 2 ** 40);
@@ -20,6 +38,39 @@ export class Timeline extends EventEmitter {
     this.on('change', bump);
     this.on('status', bump);
     this.on('state', bump);
+  }
+
+  /** Is anyone told of changes beside the list itself (a page's stream)? */
+  followed() {
+    return this.listenerCount('change') > 1; // one is its own (the constructor's)
+  }
+
+  get events() {
+    this.usedAt = Date.now();
+    if (this.#cold) {
+      this.#list = JSON.parse(inflateRawSync(this.#cold.packed));
+      this.#cold = null;
+    }
+    return this.#list;
+  }
+
+  set events(list) {
+    this.#cold = null;
+    this.#list = list;
+  }
+
+  /** Pack the list. The words of the conversation stay as they are, for the search. → true when it was packed now. */
+  cool() {
+    if (this.#cold || !this.#list.length) return false;
+    const words = this.#list.filter((e) => !e.agent && (e.kind === 'user' || e.kind === 'text')).map(({ kind, text, messageId, at }) => ({ kind, text, messageId, at }));
+    this.#cold = { packed: deflateRawSync(JSON.stringify(this.#list), { level: 1 }), count: this.#list.length, words };
+    this.#list = null;
+    return true;
+  }
+
+  /** What the search reads (search.mjs), without unpacking. */
+  searchable() {
+    return this.#cold ? this.#cold.words : this.#list;
   }
 
   /**
@@ -54,7 +105,7 @@ export class Timeline extends EventEmitter {
   }
 
   get next() {
-    return this.base + this.events.length;
+    return this.base + (this.#cold ? this.#cold.count : this.#list.length);
   }
 
   /** Events numbered from `from` on, at most `max` of the newest when `from` is older than what is kept. */

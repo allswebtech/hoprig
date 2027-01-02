@@ -1,5 +1,5 @@
 {
-  "$generated": "Generated from tia-core 0.2.0. Change it there, not here.",
+  "$generated": "Generated from tia-core 0.4.0. Change it there, not here.",
   "about": "The answer (read, alone, card, open) of every combination of the seven facts, from lib/acts.mjs levelFor of the core. A product's own function must give these answers (acts/CONTRACT.md, act-level). Made by: node bin/check-acts.mjs --print-level-table",
   "fields": [
     "reads",

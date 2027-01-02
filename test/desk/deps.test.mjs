@@ -20,8 +20,8 @@ const lock = JSON.parse(fs.readFileSync(path.join(D.depsSource(), 'package-lock.
 
 // The Chat SDK and its adapters were in the first lock; they were measured and Desk's own Graph client won (api/graph.mjs
 // says why), so they were dropped: Baileys is the one outside library.
-test('Desk\'s one library at its exact version, and a lock that is exactly that package.json', () => {
-  assert.deepEqual(D.DESK_DEPS, { baileys: '7.2.4' });
+test('Inbox\'s one library at its exact version, and a lock that is exactly that package.json', () => {
+  assert.deepEqual(D.DESK_DEPS, { baileys: '7.4.0' });
   assert.equal(pkg.private, true);
   for (const v of Object.values(pkg.dependencies)) assert.match(v, /^\d+\.\d+\.\d+$/, 'exact');
   assert.equal(pkg.devDependencies, undefined);
@@ -74,14 +74,14 @@ test('installed(): exactly the lock, or why not', () => {
     fs.writeFileSync(path.join(dir, k, 'package.json'), JSON.stringify({ name: k.split('node_modules/').pop(), version: e.version }));
   }
   assert.deepEqual(D.installed(dir), { ok: true, why: '' });
-  fs.writeFileSync(path.join(dir, 'node_modules', 'baileys', 'package.json'), JSON.stringify({ name: 'baileys', version: '7.2.5' }));
-  assert.match(D.installed(dir).why, /baileys is 7\.2\.5, the lock says 7\.2\.4/);
+  fs.writeFileSync(path.join(dir, 'node_modules', 'baileys', 'package.json'), JSON.stringify({ name: 'baileys', version: '7.4.1' }));
+  assert.match(D.installed(dir).why, /baileys is 7\.4\.1, the lock says 7\.4\.0/);
   fs.rmSync(path.join(dir, 'node_modules', 'baileys'), { recursive: true });
   assert.match(D.installed(dir).why, /baileys is missing/);
 });
 
 test('entryOf: the shapes of a package\'s package.json', () => {
-  assert.equal(D.entryOf({ type: 'module', main: 'lib/index.js' }), 'lib/index.js', 'baileys 7.2.4');
+  assert.equal(D.entryOf({ type: 'module', main: 'lib/index.js' }), 'lib/index.js', 'baileys 7.4.0');
   assert.equal(D.entryOf({ exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } }, main: './dist/index.js' }), './dist/index.js', 'chat and the adapters');
   assert.equal(D.entryOf({ exports: { '.': { import: { types: 'x.d.ts', default: './esm/i.js' }, require: './cjs/i.js' } } }), './esm/i.js');
   assert.equal(D.entryOf({ exports: './only.js' }), './only.js');
@@ -89,10 +89,10 @@ test('entryOf: the shapes of a package\'s package.json', () => {
   assert.equal(D.entryOf({}), 'index.js');
 });
 
-test('importDep loads only Desk\'s own libraries, from <tools>/desk', async () => {
-  await assert.rejects(D.importDep('ws'), /not one of Desk's libraries/);
+test('importDep loads only Inbox\'s own libraries, from <tools>/desk', async () => {
+  await assert.rejects(D.importDep('ws'), /not one of Inbox's libraries/);
   const dir = path.join(tmp, 'fake-tools');
-  await assert.rejects(D.importDep('chat'), /not one of Desk's libraries/, 'the Chat SDK is no longer one');
+  await assert.rejects(D.importDep('chat'), /not one of Inbox's libraries/, 'the Chat SDK is no longer one');
   const root = path.join(dir, 'node_modules', 'baileys');
   fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
   fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ type: 'module', exports: { '.': { import: './dist/index.js' } } }));
@@ -102,7 +102,7 @@ test('importDep loads only Desk\'s own libraries, from <tools>/desk', async () =
   await assert.rejects(D.importDep('baileys', dir), /outside/);
 });
 
-test('the flags of Desk\'s process: permission on, reads in four folders, writes in the two Desk folders, the network only where Node guards it', () => {
+test('the flags of Inbox\'s process: permission on, reads in four folders, writes in the two Inbox folders, the network only where Node guards it', () => {
   const f = D.deskNodeFlags({ has: () => false });
   assert.equal(f[0], '--permission');
   const reads = f.filter((x) => x.startsWith('--allow-fs-read=')).map((x) => x.slice(16));

@@ -17,7 +17,8 @@
 //     WebSockets and plain requests, no SSE).
 // WebSockets are not named on that page; they were tested end to end (login, a terminal typed into and read back
 // through a trycloudflare address) with cloudflared 2026.10.1 on 14 Nov 2026. With 2026.11.2 (23 Dec 2026) the same
-// command line and parsers found the address and the connection, and a page and a WebSocket came through it.
+// command line and parsers found the address and the connection, and a page and a WebSocket came through it; the
+// same with 2026.12.2 on 2 Jan 2027 (Linux x64).
 //
 // Install: the official release files at https://github.com/cloudflare/cloudflared/releases (listed on
 // https://developers.cloudflare.com/tunnel/downloads/), saved into hoprig's own folder: no administrator rights,
@@ -37,6 +38,8 @@ import { filedProcess, system } from '../procid.mjs';
 import { stateDir } from '../paths.mjs';
 import { phonePushes } from '../server/devices.mjs';
 import { sendNotification } from '../server/notify.mjs';
+import { DASHBOARD_SCORE, atScore, keepOwnScore } from '../server/service/oomscore.mjs';
+import { inScope, scopesForChat, scopesOn, startInScope } from '../server/service/scopes.mjs';
 import { showCommand, stream, which } from '../setup/system.mjs';
 import { addonsDir, alive, binDir, dashboardPort, findBin, patchFor, readJsonFile, restoreFor, writeAtomic } from './cloudflared.mjs';
 import { tunnelFact } from './linkmigrate.mjs';
@@ -47,7 +50,7 @@ import { replaceFile } from '../replacefile.mjs';
 export { findBin, patchFor, restoreFor };
 
 /** The release we install: a few weeks old, so it is not a fresh, unproven one. */
-export const CLOUDFLARED_VERSION = '2026.11.2';
+export const CLOUDFLARED_VERSION = '2026.12.2';
 const RELEASES = 'https://github.com/cloudflare/cloudflared/releases/download';
 
 /**
@@ -59,16 +62,16 @@ const RELEASES = 'https://github.com/cloudflare/cloudflared/releases/download';
  * the program inside, so the hash here is the archive's own (GitHub's digest; downloaded and measured as well).
  */
 export const CLOUDFLARED_SHA256 = Object.freeze({
-  version: '2026.11.2',
+  version: '2026.12.2',
   files: Object.freeze({
-    'cloudflared-linux-amd64': '56f13335143ec0e22772963290683a84a04114a35ec64cbc794a4d39ff9bb8cf',
-    'cloudflared-linux-arm64': '04a7b7f08bce85d56b26ffe1fdbfbb21a074495a363d16f0783c40e25b5c5281',
-    'cloudflared-linux-arm': 'd219494581180764c6d2454409691bb06879d01b43cdeae12476070a7e4e4762',
-    'cloudflared-linux-386': '6bfb8ee3731194223d9a07f4a70f52c203525db5cccccbd55647a0d3c01641b1',
-    'cloudflared-darwin-amd64.tgz': '6153d9ec629174882a3adbff2f7dc5a24b4f3bdd7ccc38eaa84fba26eb890311',
-    'cloudflared-darwin-arm64.tgz': 'f6d58eeec91ad1ec5fd1f7e4a587303772929b2625be5d24068033851c36ff55',
-    'cloudflared-windows-amd64.exe': '555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113',
-    'cloudflared-windows-386.exe': '272154d4b8a83a2a9bd55502ab27e721838c42772396751eb5a5fc4739c9f23a',
+    'cloudflared-linux-amd64': '758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2',
+    'cloudflared-linux-arm64': '4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947',
+    'cloudflared-linux-arm': 'e175a36a85d351d0eb2078bd1f7b7b1ce65330644ab85ce30849244f4eb60010',
+    'cloudflared-linux-386': 'ebd67ce26bd6853563b4c1d54ab08f9a48dae125a5de07fd3274c9e1dccc85a2',
+    'cloudflared-darwin-amd64.tgz': 'f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97',
+    'cloudflared-darwin-arm64.tgz': '9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3',
+    'cloudflared-windows-amd64.exe': '6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264',
+    'cloudflared-windows-386.exe': '017709a6d7e6bebb1e6691a0e856002a78ba1431531a31495ce85a04c69305b1',
   }),
 });
 
@@ -232,9 +235,20 @@ async function quickTunnel(bin, toPort, log, waitMs) {
   fs.mkdirSync(dir(), { recursive: true, mode: 0o700 });
   const fd = fs.openSync(log, 'w', 0o600);
   const argv = tunnelArgv(bin, toPort);
-  const child = spawn(argv[0], argv.slice(1), { detached: true, stdio: ['ignore', fd, fd], env: withoutSecrets(process.env), windowsHide: true });
+  const env = withoutSecrets(process.env);
+  // Started by the command inside an App chat's scope, it would end with that chat: then a scope of its own beside the
+  // dashboard, at the dashboard's score, as the router gets (router.mjs ensureRouter).
+  const chat = await scopesForChat();
+  const own = { command: argv[0], args: argv.slice(1), options: {} };
+  const plan = chat ? inScope(own, { gateway: 'publiclink', env }) : own;
+  const spawnOne = (p, more = []) => spawn(p.command, p.args, { detached: true, stdio: ['ignore', fd, fd, ...more], env, windowsHide: true });
+  let child;
+  try {
+    child = await startInScope(plan, (p, more) => keepOwnScore(() => (chat && p.plain ? atScore(DASHBOARD_SCORE, () => spawnOne(p, more)) : spawnOne(p, more))));
+  } finally {
+    fs.closeSync(fd);
+  }
   child.unref();
-  fs.closeSync(fd);
   const after = await system.refresh([child.pid]);
   const proc = system.of([child.pid], { after }).get(child.pid) || null;
   let seen = { url: null, registered: false, errors: [] };
@@ -243,7 +257,10 @@ async function quickTunnel(bin, toPort, log, waitMs) {
     seen = tunnelState(fs.readFileSync(log, 'utf8'));
     if (!alive(child.pid)) break;
   }
-  if (seen.url && seen.registered) return { ok: true, pid: child.pid, proc, url: seen.url };
+  if (seen.url && seen.registered) {
+    if (chat && !scopesOn()) console.error(`The temporary address of port ${toPort} runs inside this chat's scope and ends with this chat (archived, deleted or put aside): a scope of its own could not be made here.`);
+    return { ok: true, pid: child.pid, proc, url: seen.url };
+  }
   try { process.kill(child.pid, 'SIGTERM'); } catch { /* gone */ }
   const text = fs.readFileSync(log, 'utf8');
   let why = seen.errors.length ? seen.errors.join(' ') : text.trim().split('\n').slice(-1).join('');

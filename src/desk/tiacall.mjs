@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fenceData } from '../assistant/fence.mjs';
+import { ASSIST_DOORS, assistPrompt } from './assist/prompt.mjs';
 import { redact } from '../assistant/secrets.mjs';
 import { stateDir } from '../paths.mjs';
 import { tiaCall } from '../work/tellwords.mjs';
@@ -58,9 +59,10 @@ const isoMinute = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', '
 
 /**
  * The prompt surface of one call: { system, prompt, small }. `body` is the checked body of `POST /api/desk/tia`.
- * The cache-stable part (system, business note, answers) first; the chat last.
+ * The cache-stable part (system, business note, answers) first; the chat last. The Assist doors: assist/prompt.mjs.
  */
 export function deskPrompt(body) {
+  if (ASSIST_DOORS.includes(body.door)) return assistPrompt(body);
   const prompt = [
     'About the business (written by the owner):',
     fenceData({ kind: 'business' }, body.business),
@@ -126,13 +128,13 @@ export function deskTia({ cfg = null, log = null, ledger = null, resolve = null,
     try {
       her = await (resolve || resolveHer)({ cfg, ledger });
     } catch (e) {
-      log?.(`Desk: Tia's provider could not be read: ${redact(String(e?.message || e)).slice(0, 200)}`);
+      log?.(`Inbox: Tia's provider could not be read: ${redact(String(e?.message || e)).slice(0, 200)}`);
       return { state: 'failed' };
     }
     if (!her) return { state: 'failed' };
     const { tia, spend } = her;
     if (spend && !tia.dailyCapUsd) {
-      log?.('Desk asked Tia, and her provider is billed by use with no daily limit for paid use set (Settings → Tia): no call');
+      log?.('Inbox asked Tia, and her provider is billed by use with no daily limit for paid use set (Settings → Tia): no call');
       return { state: 'failed' };
     }
     // The check and the hold in one step, right before the call: two at once never pass the last room.
@@ -140,14 +142,16 @@ export function deskTia({ cfg = null, log = null, ledger = null, resolve = null,
     if (spend && spend.take(tia.dailyCapUsd, { id: hold })) return { state: 'resting' };
     const budgetUsd = spend ? Math.max(0.01, spend.left(tia.dailyCapUsd, hold)) : null;
     // Settled by its own cost; a call that reported none keeps its hold for the day (the safe side).
+    let costUsd = null;
     const record = (d) => {
+      if (Number.isFinite(d?.costUsd)) costUsd = (costUsd ?? 0) + d.costUsd;
       if (spend && Number.isFinite(d?.costUsd)) spend.spent(d.costUsd, 'desk', hold);
     };
     try {
       const text = await (run || runHer(her))(prompt, system, { model: small ? PICK_MODEL : tia.model || null, budgetUsd, record });
-      return { state: 'ok', text: String(text ?? '').slice(0, 8000) };
+      return { state: 'ok', text: String(text ?? '').slice(0, 8000), ...(costUsd === null ? {} : { costMicros: Math.round(costUsd * 1e6) }) };
     } catch (e) {
-      log?.(`Desk: Tia's call ended without an answer: ${redact(String(e?.message || e)).slice(0, 200)}`);
+      log?.(`Inbox: Tia's call ended without an answer: ${redact(String(e?.message || e)).slice(0, 200)}`);
       return { state: 'failed' };
     }
   };

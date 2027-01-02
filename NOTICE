@@ -30,3 +30,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Speech to text (Tools page) uses tinyasr (https://github.com/dkaraush/tinyasr), under the Apache License 2.0 (the text
+is in LICENSE). Its WebAssembly library and its models are not part of Hoprig: Add on the Tools page downloads them at
+pinned versions. src/tools/stt/engine.mjs and web/tools/stt-worklet.js are adapted from its web/index.html and changed
+for Hoprig. The models were trained mainly on YODAS v3 (https://huggingface.co/datasets/espnet/yodas3, ESPnet,
+CC BY 3.0). Voice activity detection is Silero VAD (https://github.com/snakers4/silero-vad), under the MIT License,
+Copyright (c) 2020-present Silero Team.

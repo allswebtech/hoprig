@@ -28,12 +28,18 @@
 // closeOpenedBy(gone) closes exactly what it opened; what the owner opened with his own login is never touched. The
 // sweep runs at once after a revoke in this process, when the dashboard starts, and every SWEEP_MS, which catches a
 // revoke by another process (`hoprig tokens revoke`). The revoke itself is logged by revokeToken (tokens.mjs).
+import path from 'node:path';
+import { takeLock } from '../codetools/lock.mjs';
+import { toolsDir } from '../paths.mjs';
 import { tokenIdOf } from '../machines/index.mjs';
 import { defaultHubLabel } from '../machines/hub.mjs';
 import { ownersPress } from '../server/ownerpress.mjs';
 import { recordHubActivity } from '../machines/tokenaudit.mjs';
 import { onRevoke, storedTokens } from '../machines/tokens.mjs';
 import { gatewayRoutes } from './gatewayroutes.mjs';
+import { runningFrom } from './gatewaystage.mjs';
+import { dueFolders, pruneFolders } from './owncopy.mjs';
+import { dropProvenSnapshot } from './gatewaystage.mjs';
 import { gatewayBusy, onePress } from './gatewayhost.mjs';
 import { definedGateways } from './gateways.mjs';
 import { allAddons } from './index.mjs';
@@ -44,6 +50,7 @@ import { linkRoutes } from './linkroutes.mjs';
 const ACTIONS = ['install', 'update', 'start', 'stop', 'remove'];
 const LINES_MAX = 2000;
 const SWEEP_MS = 15_000;
+const PRUNE_MS = 3600_000;
 
 const fail = (status, message) => Object.assign(new Error(message), { status });
 
@@ -173,7 +180,37 @@ export function addonsFeature(sctx, opts = {}) {
       for (const c of (await a.closeOpenedBy?.(gone)) || []) record(c.say(who(c.by)));
     });
     known = live;
+    await prune();
   }
+  // A gateway's superseded copy goes a day after it was retired, not only at the next update (owncopy.mjs), and the
+  // database snapshot of a proven update some days later (gatewaystage.mjs). At start and
+  // then hourly; never beside a job of that gateway; a folder a process runs from, or one that cannot be checked, stays.
+  let pruneAt = 0;
+  async function prune() {
+    if (Date.now() < pruneAt) return;
+    pruneAt = Date.now() + (opts.pruneMs ?? PRUNE_MS);
+    const busy = (a) => jobs.get(a.id)?.running || gatewayBusy(a.id);
+    await each(async (a) => {
+      if (!a.gateway || busy(a)) return;
+      // The update's own lock: an update of `hoprig addons update` in another process is not touched either.
+      const release = await takeLock(path.join(toolsDir(), `.${a.id}-update.lock`), { staleMs: 30 * 60_000 });
+      if (!release) return;
+      try {
+        const held = new Set();
+        for (const dir of dueFolders(a.id)) {
+          const pids = await runningFrom(dir);
+          if (!pids || pids.length) held.add(dir);
+        }
+        if (!busy(a)) {
+          pruneFolders(a.id, { inUse: (dir) => held.has(dir) });
+          dropProvenSnapshot(a.id, { now: Date.now() });
+        }
+      } finally {
+        release();
+      }
+    });
+  }
+
   // One at a time, and never a failure that reaches the caller.
   const sweep = (ev) => (sweeping = sweeping.then(() => sweepNow(ev)).catch((e) => console.error(`add-ons: ${e.message}`)));
 

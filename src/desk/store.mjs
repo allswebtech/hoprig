@@ -18,20 +18,21 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as sqlite from 'node:sqlite';
+import { channelOf } from './channels/registry.mjs';
 import { checkEvent } from './transport.mjs';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const SIGNIN_VERSION = 1;
 
 /** Desk's own ids: `<prefix>_` and 16 characters of base64url (96 random bits). */
 export const newId = (prefix) => `${prefix}_${crypto.randomBytes(12).toString('base64url')}`;
-export const ID_PREFIX = Object.freeze({ number: 'n', contact: 'c', identity: 'i', chat: 'h', message: 'm', rule: 'r', card: 'k', outbox: 'o', device: 'd' });
+export const ID_PREFIX = Object.freeze({ number: 'n', contact: 'c', identity: 'i', chat: 'h', message: 'm', rule: 'r', card: 'k', outbox: 'o', device: 'd', label: 'l', reply: 's', followup: 'f', segment: 'g', campaign: 'p', post: 'q', media: 'a', draft: 'w' });
 
 /** The kinds of audit rows: each a send, an assignment, an approval, a merge, a sign-in, a deletion or a link change. */
 export const EVENT_KINDS = Object.freeze([
   'send', 'send-failed', 'assign', 'hold', 'handback', 'stage', 'approve', 'rule-edit', 'rule-switch', 'merge', 'unmerge',
   'signin', 'signout', 'device-end', 'delete-contact', 'delete-data', 'export', 'number-add', 'number-share', 'linked', 'ended',
-  'unlink', 'template', 'opt-out', 'person-add', 'person-remove', 'tia', 'history',
+  'unlink', 'template', 'opt-out', 'person-add', 'person-remove', 'tia', 'history', 'account', 'organise', 'consent', 'followup', 'campaign', 'post',
 ]);
 
 // Schema v1. A later version adds a migration at the end of MIGRATIONS; it never edits one that shipped.
@@ -211,8 +212,205 @@ CREATE TABLE event (
 CREATE INDEX event_at ON event(at);
 `;
 
-/** The migrations, in order: MIGRATIONS[i] takes a file from version i to i+1. Forward only. */
-export const MIGRATIONS = Object.freeze([{ to: 1, sql: V1 }]);
+// Schema v2: accounts of every channel (number.kind is checked by channels/registry.mjs, no longer by the file),
+// comment threads, mail's subject and HTML, and the tables of the inbox tools, mail, growth and posting. `data` columns
+// hold a feature's own JSON. No foreign key may be broken by the rebuilds (migrate checks before it commits).
+const V2 = `
+CREATE TABLE number_v2 (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  phone TEXT,
+  external_id TEXT,
+  seen_by TEXT NOT NULL DEFAULT 'owner' CHECK (seen_by IN ('owner','team')),
+  state TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new','linking','open','retrying','ended','relink','token')),
+  state_at INTEGER NOT NULL,
+  route_to TEXT,
+  created_at INTEGER NOT NULL,
+  removed_at INTEGER
+);
+INSERT INTO number_v2 SELECT id, kind, label, phone, external_id, seen_by, state, state_at, route_to, created_at, removed_at FROM number;
+DROP TABLE number;
+ALTER TABLE number_v2 RENAME TO number;
+CREATE UNIQUE INDEX number_phone ON number(phone) WHERE phone IS NOT NULL AND removed_at IS NULL;
+CREATE UNIQUE INDEX number_external ON number(kind, external_id) WHERE external_id IS NOT NULL AND removed_at IS NULL;
+
+CREATE TABLE chat_v2 (
+  id TEXT PRIMARY KEY,
+  number_id TEXT NOT NULL REFERENCES number(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('direct','group','public')),
+  thread TEXT NOT NULL,
+  contact_id TEXT REFERENCES contact(id) ON DELETE CASCADE,
+  title TEXT,
+  last_in INTEGER,
+  last_at INTEGER,
+  unread INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0,1)),
+  left_at INTEGER,
+  post_ref TEXT,
+  url TEXT,
+  UNIQUE (number_id, thread),
+  CHECK (kind = 'public' OR (kind = 'group' AND contact_id IS NULL) OR (kind = 'direct' AND contact_id IS NOT NULL))
+);
+INSERT INTO chat_v2 (id, number_id, kind, thread, contact_id, title, last_in, last_at, unread, hidden, left_at)
+  SELECT id, number_id, kind, thread, contact_id, title, last_in, last_at, unread, hidden, left_at FROM chat;
+DROP TABLE chat;
+ALTER TABLE chat_v2 RENAME TO chat;
+CREATE INDEX chat_contact ON chat(contact_id);
+CREATE INDEX chat_last ON chat(last_at);
+
+ALTER TABLE message ADD COLUMN subject TEXT;
+ALTER TABLE message ADD COLUMN html TEXT;
+
+CREATE TABLE outbox_v2 (
+  id TEXT PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,
+  chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+  number_id TEXT NOT NULL REFERENCES number(id) ON DELETE CASCADE,
+  author TEXT NOT NULL CHECK (author IN ('person','rule','followup','campaign')),
+  author_id TEXT NOT NULL,
+  body TEXT,
+  media TEXT,
+  reply_to TEXT,
+  template TEXT,
+  subject TEXT,
+  text_hash TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'queued' CHECK (state IN ('queued','sending','sent','failed')),
+  tries INTEGER NOT NULL DEFAULT 0,
+  next_at INTEGER NOT NULL,
+  error TEXT,
+  external_id TEXT,
+  message_id TEXT REFERENCES message(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL
+);
+INSERT INTO outbox_v2 (id, key, chat_id, number_id, author, author_id, body, media, reply_to, template, text_hash, state, tries, next_at, error, external_id, message_id, created_at)
+  SELECT id, key, chat_id, number_id, author, author_id, body, media, reply_to, template, text_hash, state, tries, next_at, error, external_id, message_id, created_at FROM outbox;
+DROP TABLE outbox;
+ALTER TABLE outbox_v2 RENAME TO outbox;
+CREATE INDEX outbox_due ON outbox(state, next_at);
+
+CREATE TABLE account_state (
+  number_id TEXT NOT NULL REFERENCES number(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY (number_id, key)
+);
+
+CREATE TABLE chat_mark (
+  chat_id TEXT PRIMARY KEY REFERENCES chat(id) ON DELETE CASCADE,
+  done_at INTEGER,
+  snoozed_until INTEGER,
+  starred INTEGER NOT NULL DEFAULT 0 CHECK (starred IN (0,1)),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0,1))
+);
+CREATE TABLE label (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, color TEXT, created_at INTEGER NOT NULL);
+CREATE TABLE chat_label (
+  chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+  label_id TEXT NOT NULL REFERENCES label(id) ON DELETE CASCADE,
+  PRIMARY KEY (chat_id, label_id)
+);
+CREATE TABLE saved_reply (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+
+CREATE TABLE chat_assist (
+  chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  body TEXT NOT NULL,
+  data TEXT,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (chat_id, kind)
+);
+CREATE TABLE mail_draft (
+  id TEXT PRIMARY KEY,
+  number_id TEXT NOT NULL REFERENCES number(id) ON DELETE CASCADE,
+  chat_id TEXT REFERENCES chat(id) ON DELETE CASCADE,
+  recipients TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  data TEXT,
+  send_at INTEGER,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE followup (
+  id TEXT PRIMARY KEY,
+  chat_id TEXT NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  text_hash TEXT NOT NULL,
+  due_at INTEGER NOT NULL,
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','queued','sent','stopped')),
+  approved_by TEXT NOT NULL,
+  data TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX followup_due ON followup(state, due_at);
+CREATE TABLE consent (
+  contact_id TEXT NOT NULL REFERENCES contact(id) ON DELETE CASCADE,
+  channel TEXT NOT NULL,
+  proof TEXT NOT NULL,
+  given_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  PRIMARY KEY (contact_id, channel)
+);
+CREATE TABLE segment (id TEXT PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE campaign (
+  id TEXT PRIMARY KEY,
+  number_id TEXT NOT NULL REFERENCES number(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'draft',
+  data TEXT NOT NULL,
+  text_hash TEXT,
+  approved_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE campaign_recipient (
+  campaign_id TEXT NOT NULL REFERENCES campaign(id) ON DELETE CASCADE,
+  contact_id TEXT NOT NULL REFERENCES contact(id) ON DELETE CASCADE,
+  state TEXT NOT NULL DEFAULT 'waiting',
+  data TEXT,
+  at INTEGER,
+  PRIMARY KEY (campaign_id, contact_id)
+);
+
+CREATE TABLE post (
+  id TEXT PRIMARY KEY,
+  body TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft','approved','done')),
+  due_at INTEGER,
+  text_hash TEXT,
+  approved_at INTEGER,
+  data TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE post_target (
+  post_id TEXT NOT NULL REFERENCES post(id) ON DELETE CASCADE,
+  number_id TEXT NOT NULL REFERENCES number(id) ON DELETE CASCADE,
+  body TEXT,
+  state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting','sending','posted','failed','missed')),
+  external_id TEXT,
+  url TEXT,
+  error TEXT,
+  tries INTEGER NOT NULL DEFAULT 0,
+  data TEXT,
+  PRIMARY KEY (post_id, number_id)
+);
+CREATE TABLE post_media (
+  id TEXT PRIMARY KEY,
+  post_id TEXT NOT NULL REFERENCES post(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  type TEXT NOT NULL,
+  name TEXT,
+  size INTEGER NOT NULL,
+  sha256 TEXT NOT NULL
+);
+`;
+
+/**
+ * The migrations, in order: MIGRATIONS[i] takes a file from version i to i+1. Forward only. `rebuild`: the step makes a
+ * table anew, so foreign keys are off while it runs (a DROP would otherwise delete the rows that point at the table)
+ * and checked before it is committed.
+ */
+export const MIGRATIONS = Object.freeze([{ to: 1, sql: V1 }, { to: 2, sql: V2, rebuild: true }]);
 
 const SIGNIN_V1 = `
 CREATE TABLE signin (
@@ -238,9 +436,26 @@ CREATE INDEX person_device_person ON person_device(person_id);
 export const SIGNIN_MIGRATIONS = Object.freeze([{ to: 1, sql: SIGNIN_V1 }]);
 
 // The tables whose rows belong to a number: a statement of a view that names one must use `seen`.
-export const NUMBER_TABLES = Object.freeze(['number', 'contact', 'identity', 'chat', 'group_member', 'message', 'message_fts', 'card', 'outbox']);
-// The owner's own tables: a member's view refuses any statement that names one.
-export const OWNER_TABLES = Object.freeze(['rule', 'setting', 'event']);
+export const NUMBER_TABLES = Object.freeze(['number', 'contact', 'identity', 'chat', 'group_member', 'message', 'message_fts', 'card', 'outbox',
+  'account_state', 'chat_mark', 'chat_label', 'chat_assist', 'mail_draft', 'followup', 'consent', 'campaign', 'campaign_recipient', 'post_target']);
+/** The chats of the numbers a view sees, for a statement of one of their tables. */
+export const SEEN_CHAT = 'SELECT id FROM chat WHERE number_id IN (SELECT id FROM seen)';
+// The owner's own tables: a member's view refuses any statement that names one. (label and saved_reply are everyone's.)
+export const OWNER_TABLES = Object.freeze(['rule', 'setting', 'event', 'account_state', 'segment', 'campaign', 'campaign_recipient', 'post', 'post_target', 'post_media']);
+
+/** The copy made before a file of version `from` was migrated, beside the store. */
+export const migrationCopy = (file, from) => `${file}.v${from}.bak`;
+
+/** Before a migration changes a store that holds data, a whole copy of it, so an older Hoprig can be gone back to. */
+function copyBeforeMigrating(db, file) {
+  const have = Number(db.prepare('PRAGMA user_version').get().user_version);
+  if (file === ':memory:' || have < 1 || have >= MIGRATIONS.length) return;
+  const to = migrationCopy(file, have);
+  // A copy left by a migration that failed is of the same version: made again.
+  fs.rmSync(to, { force: true });
+  db.prepare('VACUUM INTO ?').run(to);
+  if (process.platform !== 'win32') fs.chmodSync(to, 0o600);
+}
 
 const mkdirFor = (file) => fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
 
@@ -271,18 +486,25 @@ function openFile(file, { readOnly = false } = {}) {
 export function migrate(db, migrations, what = 'store') {
   const have = Number(db.prepare('PRAGMA user_version').get().user_version);
   const newest = migrations.length;
-  if (have > newest) throw new Error(`Desk's ${what} was made by a newer Hoprig (schema ${have}, this one knows ${newest}): update Hoprig`);
+  if (have > newest) throw new Error(`Inbox's ${what} was made by a newer Hoprig (schema ${have}, this one knows ${newest}): update Hoprig`);
   for (let v = have; v < newest; v += 1) {
     const m = migrations[v];
     if (m.to !== v + 1) throw new Error(`migration ${v} of the ${what} goes to ${m.to}`);
-    db.exec('BEGIN IMMEDIATE');
+    // The pragma is ignored inside a transaction, so it goes around it.
+    if (m.rebuild) db.exec('PRAGMA foreign_keys=OFF');
     try {
-      db.exec(m.sql);
-      db.exec(`PRAGMA user_version = ${m.to}`);
-      db.exec('COMMIT');
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        db.exec(m.sql);
+        if (m.rebuild && db.prepare('PRAGMA foreign_key_check').get()) throw new Error(`migration to ${m.to} of the ${what} would break a reference`);
+        db.exec(`PRAGMA user_version = ${m.to}`);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    } finally {
+      if (m.rebuild) db.exec('PRAGMA foreign_keys=ON');
     }
   }
   return newest;
@@ -382,6 +604,7 @@ const likeText = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
  *   ingest(event)            a transport's event into the store (below)
  *   audit(row)               one audit row (EVENT_KINDS); never a customer's text (a hash of it instead)
  *   addNumber({ kind, label, phone }) a new number, seen by the owner only (the one write that cannot use `seen`)
+ *   dropOldCopies()          delete the copies made before a migration (data was deleted: they still hold it)
  *   backup(to)               a copy of the whole store while it runs (node:sqlite backup), for the backup group `desk`
  *   close()
  */
@@ -389,6 +612,7 @@ export function openStore(file, { fts = true, now = Date.now } = {}) {
   const { db, wal } = openFile(file);
   let closed = false;
   try {
+    copyBeforeMigrating(db, file);
     migrate(db, MIGRATIONS, 'store');
   } catch (e) {
     db.close();
@@ -456,14 +680,18 @@ export function openStore(file, { fts = true, now = Date.now } = {}) {
     tx,
     audit,
     ingest: (ev) => tx(() => ingest(sys, audit, checkEvent(ev))),
-    /** A new number (the owner's Link or Connect): seen by the owner only until he shares it (it may be his personal number). → its id */
+    /** A new account of a channel (the owner's Link or Connect): seen by the owner only until he shares it (it may be his personal number). → its id */
     addNumber({ kind, label, phone = null, at = now() }) {
-      if (!['qr', 'api'].includes(kind)) throw new Error('a number is qr or api');
+      if (!channelOf(kind)) throw new Error('not a channel Inbox knows');
       if (typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('a number has a short label');
       if (phone !== null && !/^[1-9][0-9]{5,14}$/.test(phone)) throw new Error('not a phone number');
       const id = newId(ID_PREFIX.number);
       db.prepare('INSERT INTO number (id, kind, label, phone, seen_by, state, state_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, kind, label.trim(), phone, 'owner', 'new', at, at);
       return id;
+    },
+    dropOldCopies() {
+      if (file === ':memory:') return;
+      for (let v = 1; v < SCHEMA_VERSION; v += 1) fs.rmSync(migrationCopy(file, v), { force: true });
     },
     async backup(to) {
       mkdirFor(to);
@@ -497,7 +725,7 @@ const json = (v) => (v == null ? null : JSON.stringify(v));
 
 function number(sys, id) {
   const n = sys.get('SELECT id, kind, state FROM number WHERE id = ? AND id IN (SELECT id FROM seen) AND removed_at IS NULL', id);
-  if (!n) throw new Error(`no such number in Desk: ${id}`);
+  if (!n) throw new Error(`no such number in Inbox: ${id}`);
   return n;
 }
 
@@ -517,11 +745,11 @@ function identity(sys, n, who) {
 function chat(sys, n, ref, at) {
   const row = sys.get('SELECT id, kind, contact_id FROM chat WHERE number_id = ? AND thread = ? AND number_id IN (SELECT id FROM seen)', n, ref.thread);
   if (row) {
-    if (ref.kind === 'group' && ref.title) sys.run('UPDATE chat SET title = ? WHERE id = ? AND number_id IN (SELECT id FROM seen)', ref.title, row.id);
+    if (ref.kind !== 'direct' && ref.title) sys.run('UPDATE chat SET title = ? WHERE id = ? AND number_id IN (SELECT id FROM seen)', ref.title, row.id);
     return row;
   }
   let contact = null;
-  if (ref.kind === 'direct') {
+  if (ref.kind === 'direct' || (ref.kind === 'public' && ref.peer)) {
     const peer = identity(sys, n, ref.peer);
     contact = peer.contact_id;
     if (!contact) {
@@ -531,7 +759,7 @@ function chat(sys, n, ref, at) {
     }
   }
   const id = newId(ID_PREFIX.chat);
-  sys.run('INSERT INTO chat (id, number_id, kind, thread, contact_id, title) SELECT ?, ?, ?, ?, ?, ? WHERE ? IN (SELECT id FROM seen)', id, n, ref.kind, ref.thread, contact, ref.kind === 'group' ? ref.title : null, n);
+  sys.run('INSERT INTO chat (id, number_id, kind, thread, contact_id, title, post_ref, url) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IN (SELECT id FROM seen)', id, n, ref.kind, ref.thread, contact, ref.kind === 'direct' ? null : ref.title, ref.postRef, ref.url, n);
   return { id, kind: ref.kind, contact_id: contact };
 }
 
@@ -542,10 +770,10 @@ function message(sys, n, ref, m, history) {
   const author = m.direction === 'in' ? 'contact' : 'phone';
   const id = newId(ID_PREFIX.message);
   const r = sys.run(
-    `INSERT INTO message (id, chat_id, direction, sender_id, author, external_id, kind, body, media, extra, reply_to, status, history, at)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IN (SELECT id FROM seen)
+    `INSERT INTO message (id, chat_id, direction, sender_id, author, external_id, kind, body, media, extra, reply_to, status, history, at, subject, html)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? IN (SELECT id FROM seen)
      ON CONFLICT (chat_id, external_id) DO NOTHING`,
-    id, c.id, m.direction, sender, author, m.externalId, m.kind, m.body, json(m.media), json(m.extra), m.replyTo, m.direction === 'out' ? 'sent' : null, history ? 1 : 0, m.at, n,
+    id, c.id, m.direction, sender, author, m.externalId, m.kind, m.body, json(m.media), json(m.extra), m.replyTo, m.direction === 'out' ? 'sent' : null, history ? 1 : 0, m.at, m.subject, m.html, n,
   );
   const stored = Number(r.changes) === 1;
   if (stored) {

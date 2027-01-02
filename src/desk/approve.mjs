@@ -15,7 +15,7 @@
 //            the contact not opted out, the reply window open. Any other answer than null: the row is not sent.
 //
 // Only node: imports and Desk's own modules, so Desk's process loads it under its permissions.
-import { queueOut } from './outbox.mjs';
+import { LATE_MS, queueOut } from './outbox.mjs';
 import { ID_PREFIX, SYSTEM, newId } from './store.mjs';
 import { RECORDS } from './routes.list.mjs';
 import { checkShape } from './shape.mjs';
@@ -123,7 +123,7 @@ function cleanRuleIn(sys, input) {
   if (kind !== 'pick' && !text && !v.file && !v.assign && !v.stage) throw new ApproveError('shape', 'the rule does nothing: give it a text, a file, a person or a stage');
   // A file on a rule waits for a way to upload one for a rule (the upload route takes a chat's file only).
   if (v.file) throw new ApproveError('shape', 'a file on a rule is not in this version: give it a text');
-  if (v.assign && !sys.get('SELECT id FROM person WHERE id = ? AND removed_at IS NULL', v.assign)) throw new ApproveError('shape', 'no such person in Desk');
+  if (v.assign && !sys.get('SELECT id FROM person WHERE id = ? AND removed_at IS NULL', v.assign)) throw new ApproveError('shape', 'no such person in Inbox');
   return { ...v, text, file: v.file ?? null, assign: v.assign ?? null, stage: v.stage ?? null };
 }
 
@@ -286,20 +286,34 @@ export function queueRuleSend(store, { rule, chatId, messageId, now = Date.now()
 /** The outbox key of a rule's send starts so. */
 export const RULE_KEY = 'rule:';
 
+const sendGates = new Map();
+/** The check right before the send for rows of `author` ('followup', 'campaign'): (store, outboxId, now) → null to send, else why not. */
+export function addSendGate(author, gate) {
+  sendGates.set(author, gate);
+}
+
 /**
  * The check right before an outbox row of a rule goes to the transport: null when it may go, else why not ('gone',
  * 'deleted', 'draft', 'off', 'text-changed', 'group', 'held', 'opted-out', 'replies-only'). A person's row is his press
- * (the server checks it at his send): null.
+ * (the server checks it at his send): stopped only when he was removed ('person-removed') or its set time is long past
+ * ('missed').
  */
 export function outboxAllowed(store, outboxId, now = Date.now()) {
   const sys = store.view(SYSTEM);
   const o = sys.get(
-    `SELECT outbox.author, outbox.author_id, outbox.body, outbox.media, outbox.template, chat.kind AS chat_kind, chat.last_in, contact.opted_out, contact.holder, contact.hold_until
+    `SELECT outbox.author, outbox.author_id, outbox.tries, outbox.next_at, outbox.created_at, outbox.body, outbox.media, outbox.template, chat.kind AS chat_kind, chat.last_in, contact.opted_out, contact.holder, contact.hold_until
      FROM outbox JOIN chat ON chat.id = outbox.chat_id LEFT JOIN contact ON contact.id = chat.contact_id WHERE outbox.id = ? AND outbox.number_id IN (SELECT id FROM seen)`,
     outboxId,
   );
   if (!o) return 'gone';
-  if (o.author !== 'rule') return null;
+  if (o.author === 'person') {
+    // A member removed since he wrote it: nothing of his goes any more.
+    if (o.author_id !== 'owner' && !sys.get("SELECT 1 AS one FROM person WHERE id = ? AND removed_at IS NULL", o.author_id)) return 'person-removed';
+    // A message set for a time or waiting for its next try, reached long after it (the computer slept): the person decides.
+    return (o.tries || o.next_at - o.created_at > 60_000) && now - o.next_at > LATE_MS ? 'missed' : null;
+  }
+  // A follow-up or a campaign is checked by the feature that queued it; without its check nothing of it goes.
+  if (o.author !== 'rule') return sendGates.has(o.author) ? sendGates.get(o.author)(store, outboxId, now) : 'no-gate';
   const row = sys.get(`SELECT ${RULE_COLUMNS} FROM rule WHERE id = ?`, o.author_id);
   if (!row) return 'gone';
   const r = parseRule(row);

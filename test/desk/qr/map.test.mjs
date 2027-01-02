@@ -1,4 +1,4 @@
-// A Baileys message to the transport's record (src/desk/qr/map.mjs). Shapes written from Baileys 7.2.4's types
+// A Baileys message to the transport's record (src/desk/qr/map.mjs). Shapes written from Baileys 7.4.0's types
 // (WAMessage, WAMessageKey with remoteJidAlt and participantAlt) and docs/concepts/jids.mdx; made-up ids and numbers.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';

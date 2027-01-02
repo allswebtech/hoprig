@@ -53,6 +53,7 @@ const MOVES = {
   'src/pcsetup/rules.mjs': [1, 'the edited working rules moved from the old place to the new'],
   'src/pcsetup/workspace.mjs': [1, 'a memory folder kept aside as a backup before the link'],
   'src/workspace/link.mjs': [3, 'a coding tool\'s file or folder kept aside as a backup before the link, and put back when no link can be made'],
+  'src/tools/fetch.mjs': [2, 'a tool being added: the unpacked folder moved into the staging folder, and the staging folder into the tool\'s place once every step worked (folders, not files)'],
   'src/workspace/inside.mjs': [1, 'renameIn: a move inside the workspace, checked there'],
   // Mended by another change for Windows (locks and their records): not looked at here.
   'src/assistant/spend.mjs': [1, 'not looked at here: the spending lock and its record, mended on their own'],

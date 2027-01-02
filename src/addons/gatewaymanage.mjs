@@ -55,6 +55,7 @@ import { consented, freeOffer, freeProvider, keepConsent, useFreeCombo } from '.
 import { callGateway, ManageError, plain, withManageKey } from '../gateway/trouteaimanage.mjs';
 import { dataFolder } from '../gateway/trouteaibase.mjs';
 import { defaultHubLabel } from '../machines/hub.mjs';
+import { confirmedCard } from '../assistant/confirmed.mjs';
 import { tokenIdOf } from '../machines/index.mjs';
 import { readFixed } from './cloudflared.mjs';
 import { gatewayAddons } from './gateways.mjs';
@@ -114,8 +115,16 @@ export function gatewayManageFeature(ctx, opts = {}) {
   const URLS = '[a-z][a-z0-9-]{0,30}';
   const ID = '([A-Za-z0-9_-]{1,120})';
 
+  // Tia's door and a chat's yes write a combo (it holds no key) only as the act of a card of his for that very act:
+  // `fits(value)` holds the card's values to what this request does. Every other route is the owner's page only.
+  const comboCard = (id, fits) => {
+    const c = confirmedCard();
+    return c?.tool === 'hoprig_act' && c.input.act === 'gateway-combo' && c.input.item === id && fits(c.input.value || {});
+  };
+  const notHers = () => fail(403, 'The gateway\'s accounts, combos and keys are managed only by its owner, on the page');
+  const isHers = (req) => !!ctx.caller && ctx.caller(req) === 'self';
   const refuseSelf = (req) => {
-    if (ctx.caller && ctx.caller(req) === 'self') throw fail(403, 'The gateway\'s accounts, combos and keys are managed only by its owner, on the page');
+    if (isHers(req)) throw notHers();
   };
   /** The shipped gateway and its call options, or a 404 for another. */
   function target(id) {
@@ -135,9 +144,10 @@ export function gatewayManageFeature(ctx, opts = {}) {
     refuseSelf(req);
     return target(id);
   }
-  async function post(req, id) {
-    refuseSelf(req);
+  async function post(req, id, fits = null) {
+    if (!fits) refuseSelf(req);
     const b = await ctx.readJson(req);
+    if (fits && isHers(req) && !comboCard(id, (v) => fits(v, b))) throw notHers();
     if (typeof b.confirm !== 'string' || b.confirm !== name()) throw Object.assign(fail(400, `confirm it for this computer: send confirm with its name (${name()})`), { details: { code: 'confirm' } });
     return { b, ...target(id) };
   }
@@ -352,8 +362,10 @@ export function gatewayManageFeature(ctx, opts = {}) {
         return { ok: true };
       }],
       ['GET', new RegExp(`^/api/gatewayhost/(${URLS})/combos$`), async (req, m) => {
-        const { opts: o } = await get(req, m[1]);
-        return run(() => call('GET', '/api/combos', o));
+        // Hers too, with no card: she reads the names and models (never more) to make the card of a removal.
+        const { opts: o } = target(m[1]);
+        const r = await run(() => call('GET', '/api/combos', o));
+        return isHers(req) ? { combos: (r.combos || []).map((c) => ({ id: c.id, name: c.name, models: c.models })) } : r;
       }],
       ['GET', new RegExp(`^/api/gatewayhost/(${URLS})/combos/options$`), async (req, m, q) => {
         const { opts: o } = await get(req, m[1]);
@@ -364,7 +376,7 @@ export function gatewayManageFeature(ctx, opts = {}) {
         return { providers, suggested };
       }],
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/combos/make$`), async (req, m) => {
-        const { b, opts: o } = await post(req, m[1]);
+        const { b, opts: o } = await post(req, m[1], (v, body) => !v.remove && body.name === v.name && JSON.stringify(body.models ?? null) === JSON.stringify(v.models ?? null));
         const comboName = typeof b.name === 'string' ? b.name.trim() : '';
         if (!comboName) throw fail(400, 'Type a name for the combo.');
         if (!/^[a-zA-Z0-9_/.\-[\] ]{1,100}$/.test(comboName)) throw fail(400, 'A combo\'s name has letters, digits, spaces and - _ / . [ ] only, up to 100.');
@@ -379,7 +391,13 @@ export function gatewayManageFeature(ctx, opts = {}) {
         return { id: made.id, name: comboName, models };
       }],
       ['POST', new RegExp(`^/api/gatewayhost/(${URLS})/combos/${ID}/remove$`), async (req, m) => {
-        const { opts: o } = await post(req, m[1]);
+        const { opts: o } = await post(req, m[1], (v) => v.remove === true);
+        // The card names the combo; the address names its id: the two must be one combo.
+        if (isHers(req)) {
+          const { combos } = await run(() => call('GET', '/api/combos', o));
+          const named = (combos || []).find((c) => c.id === m[2]);
+          if (!comboCard(m[1], (v) => named?.name === v.name)) throw notHers();
+        }
         await run(() => call('DELETE', `/api/combos/${m[2]}`, o));
         return { ok: true };
       }],

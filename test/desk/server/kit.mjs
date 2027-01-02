@@ -29,7 +29,7 @@ export const clock = (t = Date.UTC(2026, 11, 21, 9)) => {
 
 let made = 0;
 /** → { running, desk, store, signin, key, fakes, calls, logs, call, owner(), member(id), settle(), close() } */
-export async function kit(tmp, { now = clock(), address = { url: ADDRESS, kind: 'custom' }, team = TEAM } = {}) {
+export async function kit(tmp, { now = clock(), address = { url: ADDRESS, kind: 'custom' }, team = TEAM, features = [] } = {}) {
   made += 1;
   const dir = path.join(tmp, `k${made}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -95,7 +95,7 @@ export async function kit(tmp, { now = clock(), address = { url: ADDRESS, kind: 
     draft: () => ({ card: null, resting: false }),
     computer: () => 'test-computer',
   };
-  const running = await startDesk({ store, signin, key, port: 0, socket, parts, web, now, log: (l) => logs.push(l), outboxTick: 0 });
+  const running = await startDesk({ store, signin, key, port: 0, socket, parts, web, now, log: (l) => logs.push(l), outboxTick: 0, features });
   const { desk } = running;
 
   /** One request to the public listener. → { status, headers, text, json } */

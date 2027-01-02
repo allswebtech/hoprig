@@ -118,7 +118,7 @@ const ALLOWED = {
   'src/pcsetup/cli.mjs': [1, 'a recipe saved to the file the owner typed (never over one: wx)'],
   'src/pcsetup/fetchkit.mjs': [1, 'the file of a kit download, opened new (wx: never over one) in the temporary folder devinstall.mjs made for it'],
   'src/pcsetup/feature.mjs': [3, 'a recipe in Hoprig\'s state folder, and the projects folder the owner chose (a base)'],
-  'src/pcsetup/newprojectstart.mjs': [4, 'the command token of `project new --start` in Hoprig\'s state folder (mode 600, made at each start of the dashboard and removed with it); the project itself is only read, through inside.mjs'],
+  'src/pcsetup/newprojectstart.mjs': [3, 'the command token of `project new --start` in Hoprig\'s state folder (mode 600, made at each start of the dashboard and removed with it); the project itself is only read, through inside.mjs'],
   'src/pcsetup/getproject.mjs': [4, 'signInProbe: the GIT_ASKPASS stand-in in a temporary folder made by mkdtemp (and removed after), and git ls-remote run outside any folder'],
   'src/pcsetup/leftovers.mjs': [15, 'the locks of hoprig get in Hoprig\'s state folder, and the trace file a test names (HOPRIG_LOCK_TRACE); what is in a place goes through inside.mjs'],
   'src/pcsetup/project.mjs': [4, 'a template cloned into a temporary folder made by mkdtemp (and removed after), and git asked for the name outside any folder'],

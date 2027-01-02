@@ -1,0 +1,10 @@
+{
+  "name": "hoprig-tts-deps",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The speech engine of Tools, Text to speech, installed only when it is added: npm ci --ignore-scripts from this folder's exact lock. Held at 1.13.8: sherpa-onnx 2.x dropped espeak-ng, and without it Kokoro speaks no Hindi.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "sherpa-onnx-node": "1.13.8"
+  }
+}

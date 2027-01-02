@@ -35,7 +35,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { COMMAND_HEADER, TOKEN_RE, commandTokenFile } from './cli.mjs';
-import { replaceFile } from '../replacefile.mjs';
+import { replaceFile, writeTmp } from '../replacefile.mjs';
 
 // `hoprig preview`'s route: the same as cli.mjs COMMAND_PATH (test/preview/cli.test.mjs holds them equal).
 export const COMMAND_ROUTE = '/api/previews/command';
@@ -176,7 +176,7 @@ export function previewFeature(ctx, o = {}) {
         token = `hpv_${crypto.randomBytes(32).toString('hex')}`;
         const f = commandTokenFile();
         fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
-        fs.writeFileSync(`${f}.${process.pid}.tmp`, `${token}\n`, { mode: 0o600 });
+        writeTmp(`${f}.${process.pid}.tmp`, `${token}\n`, { mode: 0o600 });
         replaceFile(`${f}.${process.pid}.tmp`, f);
       } catch {
         token = null; // the state folder cannot be written: hoprig preview says the dashboard does not answer

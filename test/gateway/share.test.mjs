@@ -25,7 +25,8 @@ const { saveConfig, loadConfig } = await import('../../src/config.mjs');
 const { hashPassword } = await import('../../src/server/auth.mjs');
 const { readProfile, writeProfile } = await import('../../src/profiles.mjs');
 const { createServer } = await import('../../src/server/server.mjs');
-const { presentedKey, remoteUse, upstreamAuth } = await import('../../src/gateway/index.mjs');
+const { remoteUse, upstreamAuth } = await import('../../src/gateway/index.mjs');
+const { presentedKey } = await import('../../src/hubprov/localkeys.mjs');
 
 const HELD = 'relayed-in-flight'; // an answer that waits for the test (fakegateway.mjs hold)
 const gw = await fakeGateway({ hold: (body) => body.includes(HELD) });

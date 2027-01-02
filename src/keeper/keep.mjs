@@ -204,47 +204,6 @@ export function switchStaged({ state = stateDir(), now = Date.now, ...held } = {
   return { ok: true };
 }
 
-/**
- * Before an update replaces the installed folder `root`: keep a copy of it (the last one only) and write the record of
- * the update. { ok } false when the copy could not be made (the update then does not start).
- */
-export function prepareUpdate({ root, version, state = stateDir(), now = Date.now, copy = fs.cpSync } = {}) {
-  try {
-    fs.rmSync(previousDir(state), { recursive: true, force: true });
-    fs.mkdirSync(previousDir(state), { recursive: true, mode: 0o700 });
-    copy(root, path.join(previousDir(state), 'tree'), { recursive: true, verbatimSymlinks: true });
-    writeAtomic(file(state, 'update.json'), { from: version, to: null, root, at: now(), verified: false, rolledBack: false });
-    return { ok: true };
-  } catch (e) {
-    fs.rmSync(previousDir(state), { recursive: true, force: true });
-    return { ok: false, error: String(e?.message || e).slice(0, 200) };
-  }
-}
-
-/**
- * The start of an update of an npm install (a git checkout is the developer's own and is never swapped): the running
- * version is kept aside and the update is recorded. → { kept, error? }; `kept: false, error` means do not update.
- */
-export function beginUpdate({ kind, root, version, to = null, state = stateDir(), now = Date.now, copy } = {}) {
-  if (kind !== 'npm') return { kept: false };
-  const p = prepareUpdate({ root, version, state, now, ...(copy ? { copy } : {}) });
-  if (!p.ok) return { kept: false, error: p.error };
-  if (to) recordUpdated({ to, state });
-  return { kept: true };
-}
-
-/** An update step failed: the kept version is put back at once. → one plain sentence. */
-export function undoUpdate({ state = stateDir(), now = Date.now } = {}) {
-  const rb = rollBack({ state, now });
-  return rb.ok ? `The update did not work. Version ${rb.to} is back.` : `The update did not work, and the old version could not be put back (${rb.error}).`;
-}
-
-/** The update ran: which version it brought. */
-export function recordUpdated({ to, state = stateDir() } = {}) {
-  const u = readJson(file(state, 'update.json'));
-  if (u) writeAtomic(file(state, 'update.json'), { ...u, to });
-}
-
 export const readUpdate = (state = stateDir()) => readJson(file(state, 'update.json'));
 
 /** The new version passed its start check: the kept copy is no longer needed. */
@@ -260,7 +219,10 @@ export function markVerified({ state = stateDir() } = {}) {
   return true;
 }
 
-/** Whether a rollback is possible now: an update under a day old, never verified, not put back yet, a copy kept. */
+/**
+ * Whether a rollback is possible now: an update under a day old, never verified, not put back yet, a copy kept. A record
+ * without `prev` was written by a version from before the staged switch: its kept copy is previous/tree.
+ */
 export function canRollBack({ state = stateDir(), now = Date.now } = {}) {
   const u = readUpdate(state);
   if (!u || u.verified || u.rolledBack || now() - u.at >= DAY) return false;

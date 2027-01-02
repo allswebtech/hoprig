@@ -70,6 +70,7 @@ const SAMPLES = {
   'hoprig_act change-plan': { item: 'launch-the-shop', value: { title: 'Launch the new shop' }, world: withPlan },
   'hoprig_act undo-act': { item: (t) => /"id":"(\d+)"/.exec(t)[1], before: [['hoprig_act', { act: 'hold-starts', value: true }], ['hoprig_act', { act: 'list', word: 'undo' }]] },
   'hoprig_act auto-order': { item: 'sub2', value: 1 }, 'hoprig_act auto-mode': { value: { enabled: true } }, 'hoprig_act change-setting': { item: 'upload_max_mb', value: 50 },
+  'hoprig_act provider-set': { item: 'api', value: { model: 'new-model' } }, 'hoprig_act provider-check': { item: 'api' }, 'hoprig_act gateway-combo': { item: 'gw1', value: { name: 'spare', remove: true } },
   'manage_computer add': { ssh_target: 'alex@box3' }, 'manage_computer rename': { label: 'desk two' },
   'manage_computer check_updates': {}, 'manage_computer update': { item: 'claude' },
   // OpenCode installed and off, so turning it on is a real act (the stand-in has it not installed).

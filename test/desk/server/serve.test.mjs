@@ -56,7 +56,7 @@ const get = (port, p) => new Promise((resolve, reject) => {
   }).on('error', reject);
 });
 
-test('Desk as its own process under the permission model: it listens, answers with its headers, and stops on SIGTERM', async () => {
+test('Inbox as its own process under the permission model: it listens, answers with its headers, and stops on SIGTERM', async () => {
   for (const d of [deskKeyDir(), deskDataDir(), deskToolsDir()]) fs.mkdirSync(d, { recursive: true });
   const key = makeLocalKey();
   const flags = deskNodeFlags({ install: repo });
@@ -74,22 +74,22 @@ test('Desk as its own process under the permission model: it listens, answers wi
     out += d;
   });
   const port = await new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`Desk did not start: ${out}`)), 20_000);
+    const t = setTimeout(() => reject(new Error(`Inbox did not start: ${out}`)), 20_000);
     const look = () => {
-      const m = /Desk listens on http:\/\/127\.0\.0\.1:(\d+)/.exec(out);
+      const m = /Inbox listens on http:\/\/127\.0\.0\.1:(\d+)/.exec(out);
       if (m) {
         clearTimeout(t);
         resolve(Number(m[1]));
       }
     };
     child.stdout.on('data', look);
-    child.on('exit', (code) => reject(new Error(`Desk ended (${code}): ${out}`)));
+    child.on('exit', (code) => reject(new Error(`Inbox ended (${code}): ${out}`)));
   });
   const me = await get(port, '/api/me');
   assert.equal(me.statusCode, 401);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) assert.equal(me.headers[k], v, k);
   const status = await callDesk('GET /local/status', null, { key, socket: deskSocket() });
-  assert.deepEqual([status.schema, status.numbers, status.waiting], [1, [], 0]);
+  assert.deepEqual([status.schema, status.numbers, status.waiting], [2, [], 0]);
   assert.match((await callDesk('POST /local/ticket', {}, { key, socket: deskSocket() })).ticket, /^[A-Za-z0-9_-]{43}$/);
   assert.ok(fs.existsSync(path.join(deskDataDir(), 'desk.sqlite')), 'the store is in its folder');
   assert.ok(fs.existsSync(path.join(deskKeyDir(), 'signin.sqlite')), 'the sign-ins in the key folder');

@@ -1,5 +1,5 @@
 {
-  "$generated": "Generated from tia-core 0.2.0. Change it there, not here.",
+  "$generated": "Generated from tia-core 0.4.0. Change it there, not here.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "tia-core/acts/act.schema.json",
   "title": "A product's acts file",
@@ -16,7 +16,11 @@
   ],
   "properties": {
     "contract": {
-      "const": "tia-acts-0.2"
+      "enum": [
+        "tia-acts-0.2",
+        "tia-acts-0.3"
+      ],
+      "description": "tia-acts-0.3 makes phrasings required on every act row (act-phrasings); a 0.2 file is checked as before."
     },
     "product": {
       "type": "string",
@@ -71,6 +75,12 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "idempotent_test": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The product's test that runs every idempotent row twice with the same key and gets the first result (act-plan)."
         }
       },
       "description": "The product's three tests (act-census): the census (code list equals rows), the dry do_act for every row, the eager array and prompt bytes."
@@ -98,8 +108,8 @@
         "id": {
           "type": "string",
           "maxLength": 64,
-          "pattern": "^[a-z][a-z0-9]*(\\.[a-z0-9-]+){1,4}$",
-          "description": "area.object.verb, unique."
+          "pattern": "^([a-z][a-z0-9]*(\\.[a-z0-9-]+){1,4}|[a-z][a-z0-9]*(_[a-z0-9]+)+)$",
+          "description": "area.object.verb, or (0.3) the tool name of a product whose act id is its tool name (ops_create_city); unique."
         },
         "kind": {
           "enum": [
@@ -132,7 +142,63 @@
             "type": "string",
             "maxLength": 40
           },
-          "description": "Synonyms in English, Hindi and Hinglish that find_acts ranks by."
+          "description": "The keywords: synonyms in English, Hindi and Hinglish that find_acts ranks by."
+        },
+        "phrasings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "en",
+            "hi"
+          ],
+          "properties": {
+            "en": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 160
+              }
+            },
+            "hi": {
+              "type": "array",
+              "maxItems": 12,
+              "items": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 160
+              }
+            }
+          },
+          "description": "Ways a person asks for the act: at least one English, one Hinglish (Latin letters) or Hindi, three in all (act-phrasings). Indexed by find_acts; never a held-out query."
+        },
+        "approval": {
+          "const": true,
+          "description": "The act needs its own approval card (a price, a refund, a payout, a policy, an outbound send, or a profile exception kept at approval): it never runs as a step of a plan (step-approval). A write that spends is an approval with or without it."
+        },
+        "idempotent": {
+          "const": true,
+          "description": "A write that, run again with the same key, changes nothing and returns the first result; a plan resumes past an unknown step only for such an act (act-plan)."
+        },
+        "created": {
+          "type": "object",
+          "additionalProperties": {
+            "enum": [
+              "number",
+              "uuid",
+              "slug"
+            ]
+          },
+          "description": "A write row: the keys its result puts in created and their type, e.g. { \"cityId\": \"number\" } (act-plan)."
+        },
+        "plan_ref": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 105
+          },
+          "description": "The arguments that may take a $step reference, each naming the act and created key that may fill it: { \"cityId\": \"areas.city.create.cityId\" } (act-plan)."
         },
         "facts": {
           "type": "object"

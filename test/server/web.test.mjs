@@ -82,7 +82,8 @@ test('views build DOM only through the helpers', () => {
 
 test('every API and WebSocket URL goes through lib.js url()/wsUrl()', () => {
   // Desk's page calls Desk's own routes (src/desk/routes.list.mjs) through its own api(), held in test/desk/pages-contract.test.mjs.
-  for (const f of pageFiles().filter((x) => x !== 'lib.js' && x !== 'login.js' && x !== path.join('desk', 'desk.js'))) {
+  // The speech worker loads the tool's files from the addresses its page hands it (built there with url()).
+  for (const f of pageFiles().filter((x) => x !== 'lib.js' && x !== 'login.js' && x !== path.join('desk', 'desk.js') && x !== path.join('tools', 'stt-worker.js'))) {
     const src = fs.readFileSync(path.join(WEB, f), 'utf8');
     assert.doesNotMatch(src, /fetch\(|new WebSocket\(\s*[`'"]/, `${f} must call api()/wsUrl() instead of fetch or a literal socket URL`);
     assert.doesNotMatch(src, /\.open\(\s*'POST',\s*[`'"]/, `${f} must pass upload URLs through url()`);
@@ -138,7 +139,7 @@ test('structure: the main pages, the second group, the Settings pages, and old a
   const group = (g) => pages.filter((m) => m[2] === g).sort((a, b) => a[3] - b[3]).map((m) => m[1]);
   assert.deepEqual(group('main'), ['chat', 'work', 'workspace', 'providers', 'computers'], 'Home is the router\'s own, then Code · Work · Workspace · Providers · Computers');
   // Automations has no page of its own any more: Work → Schedules, Settings → Automations, Work → Activity.
-  assert.deepEqual(group('more'), ['operator', 'skills', 'connectors', 'brain', 'tia', 'desk', 'settings']);
+  assert.deepEqual(group('more'), ['operator', 'skills', 'connectors', 'tools', 'brain', 'tia', 'desk', 'settings']);
   // Every address in PAGE_ADDRESSES (what Tia's open_screen may open) leads to a page that exists.
   const ids = new Set([...pages.map((m) => m[1]), ...[...pageFiles().map(src).join('\n').matchAll(/registerPage\(\{\s*id: '([a-z-]+)'/g)].map((m) => m[1])]);
   const list = /export const PAGE_ADDRESSES = \[([\s\S]*?)\];/.exec(src('app.js'))[1];
@@ -510,7 +511,7 @@ test('wording: "provider" and "computer" in everything a visitor reads; Auto mod
   for (const f of [...pageFiles(), ...pageFiles('.html')]) {
     const visible = fs.readFileSync(path.join(WEB, f), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
     for (const m of visible.matchAll(/(['"`])((?:(?!\1).)*)\1/g)) {
-      const t = m[2];
+      const t = m[2].replace('openid, profile', ''); // LinkedIn's own names of its sign-in scopes
       if (/^[a-z][\w.-]*$/.test(t) || t.includes('/api/') || t.includes('${')) continue; // identifiers, routes, templates
       assert.doesNotMatch(t, /\bPC\b/, `${f}: "${t}" — say "computer"`);
       assert.doesNotMatch(t, /\b[Pp]rofiles?\b/, `${f}: "${t}" — say "provider"`);

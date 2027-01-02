@@ -34,7 +34,7 @@ const fail = (status, message, code) => Object.assign(new Error(message), { stat
 
 export const TITLES = Object.freeze({
   settings: 'Settings', providers: 'Providers', connectors: 'Connectors', host: 'Server links and keys', store: 'Store keys', assistant: 'Tia', records: 'Chats and conversations',
-  schedules: 'Schedules', work: 'Work', map: 'Workspace map', credentials: 'Workspace credentials', gateway: 'Gateway settings', desk: 'Desk',
+  schedules: 'Schedules', work: 'Work', map: 'Workspace map', credentials: 'Workspace credentials', gateway: 'Gateway settings', desk: 'Inbox',
 });
 /** What a backup never brings, and why: one line each. */
 export const STAYS = Object.freeze([
@@ -43,7 +43,7 @@ export const STAYS = Object.freeze([
   { what: 'The links to your other computers', why: 'Link each one again with a code (Computers, Add).' },
   { what: 'Projects and the AI brain', why: 'They are in git: the backup points to each one.' },
   { what: 'Tools, add-ons and work trees', why: 'Set up this computer installs them again.' },
-  { what: 'Desk\'s WhatsApp links and its people\'s sign-ins', why: 'Link each WhatsApp number again in Desk; people sign in again with a new link.' },
+  { what: 'Inbox\'s WhatsApp links and its people\'s sign-ins', why: 'Link each WhatsApp number again in Inbox; people sign in again with a new link.' },
 ]);
 
 const MERGED = { 'state/chats.json': 'id', 'state/chat-archived.json': 'conversationId', 'state/session-names.json': 'map' };
@@ -281,7 +281,7 @@ export async function restoreBackup({ file, secret = null, key = null, dir, home
     } catch (e) {
       fs.rmSync(inDir(), { recursive: true, force: true });
       fs.rmSync(keptDir, { recursive: true, force: true });
-      throw fail(500, `Desk could not be stopped for the restore, so nothing was changed: ${String(e.message || e).slice(0, 160)}`, 'desk');
+      throw fail(500, `Inbox could not be stopped for the restore, so nothing was changed: ${String(e.message || e).slice(0, 160)}`, 'desk');
     }
   }
   let config = null;
@@ -359,7 +359,7 @@ export async function restoreBackup({ file, secret = null, key = null, dir, home
     if (withDesk) await deskSide.after({ restored: false }).catch(() => null);
     throw fail(500, `the restore stopped before it was finished and this computer was put back as it was: ${String(e.message || e).slice(0, 160)}`, 'swap');
   }
-  if (withDesk) deskSaid = ((await deskSide.after({ restored: true }).catch((e) => ({ said: `Desk did not start again: ${e.message}` }))) || {}).said || null;
+  if (withDesk) deskSaid = ((await deskSide.after({ restored: true }).catch((e) => ({ said: `Inbox did not start again: ${e.message}` }))) || {}).said || null;
   fs.rmSync(path.join(keptDir, 'journal.jsonl'), { force: true });
   fs.rmSync(inDir(), { recursive: true, force: true });
   if (!replaced.length) fs.rmSync(keptDir, { recursive: true, force: true });

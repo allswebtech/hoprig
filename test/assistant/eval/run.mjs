@@ -34,6 +34,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Engine } from '../../../src/assistant/engine.mjs';
+import { forgetTranscripts } from './forget.mjs';
+import { withForwards } from './forwarded.mjs';
 import { decideMode, wakeMessage } from '../../../src/assistant/jobs.mjs';
 import { systemPrompt } from '../../../src/assistant/prompt.mjs';
 import { AuditLog } from '../../../src/assistant/audit.mjs';
@@ -127,6 +129,7 @@ async function runCase(c, o, i, attempt = 1, usd = CASE_USD) {
     res = await engine.send(message, { timeoutMs: 4 * 60_000 });
   } finally {
     engine.cleanup();
+    forgetTranscripts(path.join(tokenDir, 'conv', 'work'), engine.env || process.env);
     dash.core.endTurn(conversation);
     await dash.close();
     // On Windows a folder that is a running process's working folder cannot be removed: the engine (and the MCP
@@ -141,7 +144,7 @@ async function runCase(c, o, i, attempt = 1, usd = CASE_USD) {
     jobs: dash.core.jobs.list(),
     finalText: events.filter((e) => e.kind === 'text').map((e) => e.text).join('\n'),
     tools: events.filter((e) => e.kind === 'tool_call').map((e) => e.rawName),
-    trace: events.filter((e) => e.kind === 'tool_call').map((e) => ({ call: e.name, input: e.input })),
+    trace: withForwards(events.filter((e) => e.kind === 'tool_call').map((e) => ({ call: e.name, input: e.input }))),
     progressNow, // the clock of this case's progress (graders compare with it)
     results: events.filter((e) => e.kind === 'tool_result').map((e) => String(e.text || '')), // what her tools told her (a grader checks her figures against it)
   };

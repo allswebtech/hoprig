@@ -191,3 +191,15 @@ export function todoStep(t, ev) {
 }
 
 export const newTodos = () => ({ list: [], creating: new Map() });
+
+/** The events of `events` that todoStep reads in the main conversation: all that is kept for the to-do list. */
+export function todoEvents(events) {
+  const creates = new Set();
+  return events.filter((e) => {
+    if (e.agent) return false;
+    if (e.kind === 'tool-result') return creates.has(e.id);
+    if (e.kind !== 'tool' || !(e.name === 'TodoWrite' || e.name === 'TaskCreate' || e.name === 'TaskUpdate')) return false;
+    if (e.name === 'TaskCreate') creates.add(e.id);
+    return true;
+  });
+}

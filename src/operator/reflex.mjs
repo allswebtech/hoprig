@@ -73,7 +73,9 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
   let deciding = null; // a decision's act on its way (decided, leave, ahead): Tia OFF waits for it too
 
   const lineOf = (rule, it, extra) => ({ at: iso(now()), by: rule.id, item: it.id, kind: it.kind, subject: it.subject, act: rule.act, ...extra });
-  function tell(data, rule, it, { code, words, keep, ways }) {
+  // `quiet`: the card is set, and the timeline gets no line when this item was given these words within the day: a new
+  // picture of the same stall (a new rev) would say the same again.
+  function tell(data, rule, it, { code, words, keep, ways }, quiet = false) {
     const key = `${rule.id}|${it.id}|${it.rev}|${code}`;
     // The same refusal of the same picture of the item is kept as it is: a new time on every tick rewrote the record.
     // The card and its line on the timeline hold the same words, cut at the same length: a reason made of provider
@@ -84,6 +86,9 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
     if (!had || had.rev !== it.rev || had.words !== w) data.his[it.id] = { rev: it.rev, words: w, at: now(), ...(code === 'cap' ? { cap: true } : {}), ...(ways ? { ways } : {}) };
     if (data.told[key]) return;
     data.told[key] = now();
+    const said = `said|${it.id}|${w}`;
+    if (quiet && data.told[said]) return;
+    data.told[said] = now();
     line.add(lineOf(rule, it, { ok: false, refused: true, result: w, keep, ...(ways ? { ways } : {}) }));
   }
 
@@ -487,7 +492,7 @@ export function reflexes({ ctx, perform, fresh, peek = fresh, line, dir, now, ac
 
   /** The item is his: one line by "decide" (once per item rev and cause), and his card says why. */
   const leave = (it, code, words, ways = null) => withRecord(async (data) => {
-    tell(data, decisionRule('ask_owner'), it, { code, words, ways });
+    tell(data, decisionRule('ask_owner'), it, { code, words, ways }, true);
     return {};
   });
 

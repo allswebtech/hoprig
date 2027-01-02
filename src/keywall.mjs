@@ -49,7 +49,7 @@ const WHAT = ['the providers\' sign-ins and keys', 'the connectors\' keys', 'the
   'the backup\'s key and the bucket\'s key', 'the files of a restore while it runs', 'the files a move or a restore replaced', 'the SSH keys of your linked computers',
   'the files of a move coming in', 'the files of a move going out', 'what a move took off this computer',
   'the tokens of the lead sessions\' parts', 'the tokens of the chats\' set-up doors', 'the fixed link\'s tunnel key', 'the gateway\'s database copies',
-  'Desk\'s WhatsApp links, API tokens and sign-ins', 'Desk\'s customer chats and media',
+  'Inbox\'s WhatsApp links, API tokens and sign-ins', 'Inbox\'s customer chats and media',
   // the single files (paths.mjs keyFiles)
   'the dashboard password', 'the tokens of your other computers', 'the link to the hub this computer joined', 'the Work webhooks\' secrets', 'your push address and its headers',
   'Tia\'s token', 'this computer\'s transfer keys', 'the key that signs your yes for a project\'s commands', 'the hubs\' relay secrets',
@@ -236,13 +236,48 @@ export function keyHeld({ tool, input, cwd = null, home = os.homedir(), folders 
   return null;
 }
 
+// Programs whose `-r` is "reverse" or "raw" and reads no folder whole (`ls` only without `-R`).
+const PLAIN_R = new Set(['sort', 'ls', 'read', 'tail', 'jq']);
+const KEYWORDS = new Set(['while', 'until', 'if', 'then', 'do', 'else', 'elif', '!', 'time']);
+const R_OPT = /^-[A-Za-z]*[rR][A-Za-z]*$/;
+
+/**
+ * The `-r` words of the line that are a PLAIN_R program's own: word → how many. Only a line whose commands can be told
+ * apart for certain counts: one with a group, a subshell, a comment, `$'…'` or a `&` or `|` inside a redirection
+ * (`>&`, `&>`, `>|`) gives none, so every such option counts as a folder read as before. A copy of a file descriptor
+ * (`2>&1`) is taken out first; a wrapper (sudo, env, xargs) is the program then, so its `-r` counts as well.
+ */
+function plainR(line) {
+  const found = new Map();
+  const text = line.replace(/(?<![^\s;|])[0-9]?>&[0-9](?![^\s;|&])/g, ' ').replace(/\$\{(\w+)\}/g, '$$$1');
+  const bare = text.replace(/'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]/g, 'Q');
+  if (text.includes("$'") || /[(){}#`]|[<>]\s*[&|]|&\s*[<>]/.test(bare)) return found;
+  for (const cmd of readCommands(text) || []) {
+    // A word with a variable in it is not the word shellWords counts (it skips it), so it lets nothing off.
+    const words = cmd.filter((t) => !t.redirect).map((t) => (t.vars || t.varAfter || t.glued ? '' : t.word));
+    while (words.length && (ASSIGN.test(words[0]) || KEYWORDS.has(words[0]))) words.shift();
+    const head = words.shift();
+    if (!PLAIN_R.has(head)) continue;
+    for (const w of words) if (R_OPT.test(w) && !(head === 'ls' && w.includes('R'))) found.set(w, (found.get(w) || 0) + 1);
+  }
+  return found;
+}
+
 const CD = new Set(['cd', 'pushd']);
 
 /** The key folder a shell line reads, or null (keyHeld). */
 function bashHit(line, cwd, o) {
   const words = lineWords(line, o.home);
   const cp = words.some((w) => !w.unsure && base(w.value) === 'cp');
-  const whole = words.some((w) => !w.unsure && (WHOLE.has(base(w.value)) || WHOLE_OPT.test(w.value) || (cp && /^-[A-Za-z]*a/.test(w.value)) || w.value.includes('**')));
+  const plain = plainR(line);
+  // Each `-r` word of a plain program is let off once; one more of the same spelling counts.
+  const folderOpt = (v) => {
+    if (!WHOLE_OPT.test(v)) return false;
+    const n = plain.get(v) || 0;
+    if (n) plain.set(v, n - 1);
+    return !n;
+  };
+  const whole = words.some((w) => !w.unsure && (folderOpt(w.value) || WHOLE.has(base(w.value)) || (cp && /^-[A-Za-z]*a/.test(w.value)) || w.value.includes('**')));
   // Where a relative word is read from: the folder the call runs in, and each folder the line moves to (a cd that
   // fails, or one in a subshell, leaves the shell where it was, so the earlier ones count as well). A bare `cd` goes home.
   const cwds = typeof cwd === 'string' && path.isAbsolute(cwd) ? [cwd] : [];

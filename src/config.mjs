@@ -14,7 +14,7 @@
 import fs from 'node:fs';
 import { configDir, configFile } from './paths.mjs';
 import { ALL } from './bypassgate.mjs';
-import { patiently, replaceFile } from './replacefile.mjs';
+import { patiently, replaceFile, writeTmp } from './replacefile.mjs';
 import { hasPush, joinPush, withoutPush, writePush } from './notifypush.mjs';
 
 export const DEFAULTS = { claudeBin: 'claude', claudeArgs: [], sessionDefaults: {}, launcher: null, server: {} };
@@ -141,7 +141,7 @@ export function saveConfig(patch, was = null) {
   }
   fs.mkdirSync(configDir(), { recursive: true, mode: 0o700 });
   const tmp = `${configFile()}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
+  writeTmp(tmp, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 });
   replaceFile(tmp, configFile());
   return next;
 }

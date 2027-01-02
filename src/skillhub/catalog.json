@@ -165,7 +165,7 @@
       "for": "Inspect shipped artefacts you own (APK, IPA, Electron/ASAR, native binaries) with the REA tool: what the built app really contains.",
       "repo": "morluto/rea",
       "path": ".agents/skills/reverse-engineer-anything",
-      "commit": "d92e7774d9a9b68ca707623ce62197ebf265fb1a",
+      "commit": "ec47190da03da0f7022cb23c2f8bcf3c95c120a9",
       "license": "MIT",
       "signals": [
         "artifact:apk",
@@ -177,7 +177,7 @@
         "stack:flutter",
         "stack:react-native"
       ],
-      "notes": "Instructions only: 10 Markdown files, 292 KB, no scripts. The analysis needs the rea command-line tool (npm package rea-agents), which Hoprig checks and updates separately.",
+      "notes": "Instructions only: 10 Markdown files, 280 KB, no scripts. The analysis needs the rea command-line tool (npm package rea-agents), which Hoprig checks and updates separately.",
       "tool": {
         "id": "rea",
         "bin": "rea",
@@ -222,7 +222,7 @@
       "for": "From the Next.js team: audit and cut what the browser loads first (big client bundles, duplicate dependencies).",
       "repo": "vercel/next.js",
       "path": "skills/next-bundle-optimizer",
-      "commit": "b8d2bbdb44c5dd597606b08943228ece619bbce7",
+      "commit": "0b56f76373d1f59862b4a19c720fc37fe611a267",
       "license": "MIT",
       "signals": [
         "npm:next"
@@ -235,7 +235,7 @@
       "for": "From the Next.js team: check that a change really works in the running app (next dev's MCP view plus a browser), not only that it compiles.",
       "repo": "vercel/next.js",
       "path": "skills/next-dev-loop",
-      "commit": "b8d2bbdb44c5dd597606b08943228ece619bbce7",
+      "commit": "0b56f76373d1f59862b4a19c720fc37fe611a267",
       "license": "MIT",
       "signals": [
         "npm:next"
@@ -248,7 +248,7 @@
       "for": "From the Flutter team: structure a Flutter app in the recommended layers (UI, logic, data).",
       "repo": "flutter/agent-plugins",
       "path": "skills/flutter-apply-architecture-best-practices",
-      "commit": "e5a88d2be19cbf7ba1ef974375e5846492aca2ac",
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
       "license": "BSD-3-Clause",
       "signals": [
         "pub:flutter"
@@ -260,7 +260,7 @@
       "for": "From the Flutter team: write widget tests with WidgetTester (rendering, taps, scrolling, text input).",
       "repo": "flutter/agent-plugins",
       "path": "skills/flutter-add-widget-test",
-      "commit": "e5a88d2be19cbf7ba1ef974375e5846492aca2ac",
+      "commit": "4525385100af3536abbe04230bcf2fea265ae56d",
       "license": "BSD-3-Clause",
       "signals": [
         "pub:flutter"
@@ -326,14 +326,14 @@
       "for": "Searchable UI and UX data (styles, palettes, font pairs, UX rules, notes per stack) that the built-in ui-ux-design skill uses when it is installed.",
       "repo": "nextlevelbuilder/ui-ux-pro-max-skill",
       "path": ".claude/skills/ui-ux-pro-max",
-      "commit": "b8120d26abb98dd435d8fdc47f780e44475b357b",
+      "commit": "57b7b61865336b1dfa481106d7e42627b6aa4a77",
       "license": "MIT",
       "scripts": true,
       "signals": [
         "stack:web-ui",
         "stack:mobile"
       ],
-      "notes": "Ships Python 3 scripts (a search of its own CSV and JSON data, standard library only, no network; files are written only with --persist or --preview) and their tests: 90 files, 3.9 MB."
+      "notes": "Ships Python 3 scripts (a search of its own CSV and JSON data, standard library only, no network; files are written only with --persist or --preview) and their tests: 93 files, 3.9 MB."
     },
     {
       "id": "mcp-builder",

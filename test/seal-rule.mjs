@@ -104,6 +104,7 @@ export const REAL_PROGRAMS = [
   'test/setup/doctor-readonly.test.mjs', // whoami on Windows: doctor as its own process reads this account's SID; it only reads
   'test/setup/doctor.test.mjs', // whoami on Windows: doctor as its own process reads this account's SID; it only reads
   'test/skill/claims.test.mjs', // whoami on Windows: doctor in a child reads this account's SID; it only reads
+  'test/tools/core.test.mjs', // tar on Windows: the system's own by its full path unpacks the test's tiny archive
 ];
 
 /** The test files of `dir` that set HOPRIG_SEAL_REAL, and the lines that set it without a reason. */

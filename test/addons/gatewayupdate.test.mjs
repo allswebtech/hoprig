@@ -183,6 +183,13 @@ test('the switch: the new version goes into a folder of its own, the running fil
   assert.equal(await ready(), 200);
   assert.ok(fs.existsSync(path.join(stateDir(), 'addons', 'trouteai-snapshot', 'storage.sqlite')), 'a snapshot of the database was kept for the way back');
   assert.equal(fs.existsSync(path.join(stateDir(), 'addons', 'trouteai.update.json')), false, 'the mark is off');
+  // The snapshot holds keys: it goes some days after the proof, never before.
+  const { SNAPSHOT_KEEP_MS, dropProvenSnapshot } = await import('../../src/addons/gatewaystage.mjs');
+  const snap = path.join(stateDir(), 'addons', 'trouteai-snapshot', 'storage.sqlite');
+  assert.equal(dropProvenSnapshot('trouteai', { now: Date.now() + SNAPSHOT_KEEP_MS - 60_000 }), false);
+  assert.ok(fs.existsSync(snap));
+  assert.equal(dropProvenSnapshot('trouteai', { now: Date.now() + SNAPSHOT_KEEP_MS + 60_000 }), true);
+  assert.equal(fs.existsSync(path.dirname(snap)), false);
   await g.stop();
 });
 
@@ -203,6 +210,9 @@ test('the way back: a new version that fails its proof is undone, pointer and da
   assert.deepEqual(readPointer('trouteai'), pointer, 'the pointer is back');
   assert.equal(fs.existsSync(path.join(toolsDir(), 'trouteai-v', BROKEN)), false, 'the failed folder is gone');
   assert.deepEqual(rows(), ['old'], 'the database is as it was before the update');
+  const { dropProvenSnapshot } = await import('../../src/addons/gatewaystage.mjs');
+  assert.equal(dropProvenSnapshot('trouteai', { now: Date.now() + 365 * 24 * 3600_000 }), false, 'a failed update\'s snapshot is not proven: it stays');
+  assert.ok(fs.existsSync(path.join(stateDir(), 'addons', 'trouteai-snapshot', 'storage.sqlite')));
   assert.equal(starts().at(-1).version, GATEWAY_PIN);
   assert.equal(await ready(), 200, 'the old version answers ready');
   await g.stop();
